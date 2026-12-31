@@ -65,12 +65,12 @@ function faces() {
 function greet() {
   if (!D) return;
   const d = new Date(), h = d.getHours(), me = D.me.call, late = h >= 22 || h < 5;
-  $('hello').textContent = late ? `${me}, you should be sleeping` : `Good ${h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}, ${me}`;
+  $('hello').innerHTML = late ? `<em>${esc(me)}</em>, you should be sleeping` : `Good ${h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}, <em>${esc(me)}</em>`;
   $('clock').textContent = d.toLocaleDateString('en-CA', { weekday:'long', month:'long', day:'numeric' }) + ', ' + d.toLocaleTimeString('en-CA', { hour:'numeric', minute:'2-digit' });
-  const c = $('hero').classList; c.toggle('noon', h >= 12 && h < 17); c.toggle('eve', h >= 17 && h < 22); c.toggle('night', late); c.toggle('mini', S.view !== 'today'); c.toggle('pic', !!D.me.cover);
+  const c = $('hero').classList; c.toggle('noon', h >= 12 && h < 17); c.toggle('eve', h >= 17 && h < 22); c.toggle('night', late); c.toggle('mini', S.view !== 'today'); 
   document.body.className = 't-' + (D.me.theme || 'peach');
-  if (D.me.cover) photo(D.me.id, 'cover', D.me.cover).then(u => { if (u) $('hero').style.backgroundImage = u; }); else $('hero').style.backgroundImage = '';
-  const m = $('meav'); if (m.dataset.w !== D.me.name + D.people.find(p => p.id === D.me.id)?.face) { m.dataset.w = D.me.name + D.people.find(p => p.id === D.me.id)?.face; m.innerHTML = av(D.me.id); }
+  if (D.me.cover) photo(D.me.id, 'cover', D.me.cover).then(u => { if (u) $('cover').style.backgroundImage = u; }); else $('cover').style.backgroundImage = '';
+  const m = $('meav'); if (m.dataset.w !== D.me.name + D.people.find(p => p.id === D.me.id)?.face) { m.dataset.w = D.me.name + D.people.find(p => p.id === D.me.id)?.face; m.innerHTML = av(D.me.id); $('hav').innerHTML = av(D.me.id, 'xl'); }
 }
 const link = (u, t) => /^https:\/\//.test(u || '') ? `<a href="${esc(u)}" target="_blank" rel="noopener">${t || (/(drive|docs)\.google\.com/.test(u) ? 'Open in Google Drive' : 'Open link')}</a>` : '';
 const inqRow = q => `<div class="row"><div><p><b>${esc(q.name)}</b> <span class="mut small">${[q.source, when(q.created_at)].filter(Boolean).map(esc).join(', ')}</span></p>${q.body ? `<p class="pre">${esc(q.body)}</p>` : ''}<p class="small mut">${[q.email, q.phone].filter(Boolean).map(esc).join(', ')}</p><p class="small">${q.owner_id ? 'With ' + esc(who(q.owner_id)) : '<span class="bad">No one assigned yet</span>'}</p></div><div class="act">${q.cleared ? `<button data-do="unclearq" data-id="${q.id}">Bring back</button>` : `<button data-do="clearq" data-id="${q.id}">Clear</button>${boss() ? `<button data-pros="${q.id}">Add as prospect</button>` : ''}<button class="txt small" data-open="inquiry" data-id="${q.id}">Edit or assign</button>`}</div></div>`;
@@ -129,10 +129,18 @@ const hm = s => { const m = Math.round(s / 60); return m < 60 ? m + ' min' : Mat
 async function loadTime() {
   if (!D || !boss() || S.view !== 'time') return;
   let t; try { t = await api('time'); } catch (e) { return say(e.message); }
+  const open = new Set([...$('times').querySelectorAll('details[open]')].map(n => n.dataset.rec));
   const at = (s, tz) => new Date(s.replace(' ', 'T') + 'Z').toLocaleTimeString('en-CA', { hour:'numeric', minute:'2-digit', timeZone:tz });
   put('times', t.map(p => {
     const by = Object.fromEntries(p.days.map(d => [d.day, d])), td = by[p.today], b = day(p.today), wk = [...Array(7)].map((_, i) => { const x = new Date(b.getFullYear(), b.getMonth(), b.getDate() - 6 + i); return [x, by[iso(x)]?.seconds || 0]; }), top = Math.max(14400, ...wk.map(w => w[1]));
-    return `<div class="pc"><div class="top">${av(p.id, 'lg')}<div><h3>${esc(who(p.id))}</h3><p class="small mut"><span class="dot${p.here ? ' on' : ''}"></span>${p.here ? 'Here now' : p.last ? 'Last here ' + when(p.last) : 'Not signed in yet'}</p></div></div><dl><div><dt>Signed in today</dt><dd>${td ? at(td.first_at, p.tz) : 'Not yet'}</dd></div><div><dt>Last active</dt><dd>${td ? at(td.last_at, p.tz) : '–'}</dd></div><div><dt>Active today</dt><dd>${hm(td?.seconds || 0)}</dd></div><div><dt>Last 7 days</dt><dd>${hm(wk.reduce((a, w) => a + w[1], 0))}</dd></div></dl><div class="wk">${wk.map(w => `<div title="${nice(w[0])}: ${hm(w[1])}"><span><i data-h="${Math.round(w[1] / top * 100)}"></i></span>${w[0].toLocaleDateString('en-CA', { weekday:'narrow' })}</div>`).join('')}</div><p class="small mut">Times are in ${esc(p.tz.split('/').pop().replace(/_/g, ' '))} time</p></div>`;
+    const sg = {}; p.signs.forEach(s => { const d = new Date(s.at.replace(' ', 'T') + 'Z').toLocaleDateString('en-CA', { timeZone:p.tz, year:'numeric', month:'2-digit', day:'2-digit' }); (sg[d] ||= []).push(s); });
+    const now = sg[p.today] || [], fi = now.find(s => !s.out), first = [td?.first_at, fi?.at].filter(Boolean).sort()[0], lo = now.filter(s => s.out).pop();
+    const out = p.here ? 'Still here' : p.left && lo ? at(lo.at, p.tz) : first ? 'Did not sign out' : '–';
+    const rec = [...new Set([...Object.keys(by), ...Object.keys(sg)])].sort().reverse().map(d => {
+      const e = sg[d] || [], r = by[d], z = e[e.length - 1], l = e.map(s => (s.out ? 'Signed out ' : 'Signed in ') + at(s.at, p.tz));
+      if (r && (!z || z.out && r.last_at > z.at || !z.out && !(p.here && d === p.today))) l.push((e.length ? 'Last active ' : `Already signed in, opened ${at(r.first_at, p.tz)}, last active `) + at(r.last_at, p.tz));
+      return `<li><b>${nice(day(d))}</b> <span class="mut">${hm(r?.seconds || 0)} active</span>${l.map(x => `<br>${x}`).join('')}</li>`; }).join('');
+    return `<div class="pc"><div class="top">${av(p.id, 'lg')}<div><h3>${esc(who(p.id))}</h3><p class="small mut"><span class="dot${p.here ? ' on' : ''}"></span>${p.here ? 'Here now' : p.last ? 'Last active ' + when(p.last) : 'Not signed in yet'}</p></div></div><dl><div><dt>Signed in today</dt><dd>${first ? at(first, p.tz) : 'Not yet'}</dd></div><div><dt>Signed out</dt><dd>${out}</dd></div><div><dt>Active today</dt><dd>${hm(td?.seconds || 0)}</dd></div><div><dt>Last 7 days</dt><dd>${hm(wk.reduce((a, w) => a + w[1], 0))}</dd></div></dl><div class="wk">${wk.map(w => `<div title="${nice(w[0])}: ${hm(w[1])}"><span><i data-h="${Math.round(w[1] / top * 100)}"></i></span>${w[0].toLocaleDateString('en-CA', { weekday:'narrow' })}</div>`).join('')}</div>${rec ? `<details data-rec="${p.id}"${open.has(String(p.id)) ? ' open' : ''}><summary>Every sign-in, last 14 days</summary><ul>${rec}</ul></details>` : ''}<p class="small mut">Times are in ${esc(p.tz.split('/').pop().replace(/_/g, ' '))} time</p></div>`;
   }).join(''), 'No one has signed in yet.');
   $('times').querySelectorAll('[data-h]').forEach(n => n.style.setProperty('--h', n.dataset.h + '%')); faces();
 }
@@ -150,13 +158,9 @@ function shrink(file, w, h) {
   });
 }
 function showMe() {
-  $('dt').textContent = 'My look and photo'; const m = D.me, T = [['peach','Peach'],['berry','Berry'],['sky','Sky'],['plum','Plum'],['leaf','Leaf']];
-  $('body').innerHTML = `<form class="f">${isOwner() ? `<label>Your full name<input id="f-name" value="${esc(m.name)}"></label>` : ''}<label>What should we call you?<input id="f-call" value="${esc(m.call)}" maxlength="40"></label></form><div class="foot"><button class="go" data-do="callme">Save name</button></div><h3>My colour</h3><div class="sw">${T.map(([k, n]) => `<button data-theme="${k}" aria-pressed="${(m.theme || 'peach') === k}"><i class="${k === 'sky' ? 'sky2' : k}"></i>${n}</button>`).join('')}</div><h3>Profile photo</h3><div class="pf">${av(m.id, 'lg')}<input type="file" id="ph-face" accept="image/*" aria-label="Choose a profile photo">${person(m.id)?.face ? '<button data-do="noface">Remove</button>' : ''}</div><h3>Greeting background</h3><p class="small mut">Only you see this one.</p><div class="pf"><input type="file" id="ph-cover" accept="image/*" aria-label="Choose a greeting background">${m.cover ? '<button data-do="nocover">Remove</button>' : ''}</div><p class="bad" id="err" role="alert"></p>`;
+  $('dt').textContent = 'My look and photo'; const m = D.me, T = [['peach','Coral'],['berry','Rose'],['sky','Blue'],['plum','Plum'],['leaf','Green']];
+  $('body').innerHTML = `<form class="f">${isOwner() ? `<label>Your full name<input id="f-name" value="${esc(m.name)}"></label>` : ''}<label>What should we call you?<input id="f-call" value="${esc(m.call)}" maxlength="40"></label></form><div class="foot"><button class="go" data-do="callme">Save name</button></div><h3>My colour</h3><div class="sw">${T.map(([k, n]) => `<button data-theme="${k}" aria-pressed="${(m.theme || 'peach') === k}"><i class="${k === 'sky' ? 'sky2' : k}"></i>${n}</button>`).join('')}</div><h3>Profile photo</h3><div class="pf">${av(m.id, 'lg')}<input type="file" id="ph-face" accept="image/*" aria-label="Choose a profile photo">${person(m.id)?.face ? '<button data-do="noface">Remove</button>' : ''}</div><h3>Cover photo</h3><p class="small mut">The wide picture above your greeting. Only you see it.</p><div class="pf"><input type="file" id="ph-cover" accept="image/*" aria-label="Choose a cover photo">${m.cover ? '<button data-do="nocover">Remove</button>' : ''}</div><p class="bad" id="err" role="alert"></p>`;
   if (!$('dlg').open) $('dlg').showModal(); faces();
-}
-function confetti(b) {
-  const r = b.getBoundingClientRect();
-  for (let i = 0; i < 26; i++) { const n = document.createElement('i'); n.className = 'cf'; n.style.left = r.left + r.width / 2 + 'px'; n.style.top = r.top + 'px'; n.style.background = ['#ffcf4a','#f0735c','#5aa6ee','#62b47a','#e0558f'][i % 5]; n.style.setProperty('--x', (Math.random() * 300 - 150) + 'px'); n.style.setProperty('--y', (Math.random() * 240 - 190) + 'px'); document.body.append(n); setTimeout(() => n.remove(), 1200); }
 }
 async function drawSec() {
   if (!D || !isOwner() || S.view !== 'security') return;
@@ -284,7 +288,7 @@ document.addEventListener('click', async e => {
   if (s.stage) { S.stage = s.stage; $('fs')._h = ''; if (S.view === 'clients') draw(); else location.hash = 'clients'; return; }
   if (s.do) {
     b.disabled = true;
-    try { const r = await acts[s.do](id, b); if (r !== false) { if (s.do === 'done' || s.to === 'Done') confetti(b); await load(); await drawSec(); await loadHist(); if (dlg?.type === 'me') showMe(); } } catch (x) { oops(x); }
+    try { const r = await acts[s.do](id, b); if (r !== false) { await load(); await drawSec(); await loadHist(); if (dlg?.type === 'me') showMe(); } } catch (x) { oops(x); }
     b.disabled = false;
   }
 });

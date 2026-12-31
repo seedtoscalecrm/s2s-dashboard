@@ -90,7 +90,11 @@ function s2s_api_time() {
 		$rows  = $wpdb->get_results( $wpdb->prepare( 'SELECT day, first_at, last_at, seconds FROM ' . s2s_t( 'days' ) . ' WHERE user_id = %d AND day >= %s ORDER BY day', $u->ID, gmdate( 'Y-m-d', time() - 14 * DAY_IN_SECONDS ) ) );
 		foreach ( $rows as $r ) { $r->seconds = (int) $r->seconds; }
 		$last  = $wpdb->get_var( $wpdb->prepare( 'SELECT MAX(last_at) FROM ' . s2s_t( 'days' ) . ' WHERE user_id = %d', $u->ID ) );
-		$out[] = array( 'id' => $u->ID, 'tz' => $tz, 'today' => ( new DateTime( 'now', new DateTimeZone( $tz ) ) )->format( 'Y-m-d' ), 'last' => (string) $last, 'here' => $last && time() - strtotime( $last . ' UTC' ) < 150, 'days' => $rows );
+		$signs = $wpdb->get_results( $wpdb->prepare( 'SELECT created_at AS at, action FROM ' . s2s_t( 'audit' ) . " WHERE user_id = %d AND action IN ('Signed in', 'Signed in with two steps', 'Signed out') AND created_at >= %s ORDER BY id", $u->ID, gmdate( 'Y-m-d H:i:s', time() - 14 * DAY_IN_SECONDS ) ) );
+		foreach ( $signs as $s ) { $s->out = 'Signed out' === $s->action; unset( $s->action ); }
+		$end   = end( $signs );
+		$left  = $end && $end->out && $end->at >= (string) $last;
+		$out[] = array( 'signs' => $signs, 'left' => $left, 'id' => $u->ID, 'tz' => $tz, 'today' => ( new DateTime( 'now', new DateTimeZone( $tz ) ) )->format( 'Y-m-d' ), 'last' => (string) $last, 'here' => ! $left && $last && time() - strtotime( $last . ' UTC' ) < 150, 'days' => $rows );
 	}
 	return $out;
 }
