@@ -1,0 +1,231 @@
+<?php
+/** Tables, roles and who can see what. */
+if ( ! defined( 'ABSPATH' ) ) { exit; }
+
+function s2s_t( $name ) { global $wpdb; return $wpdb->prefix . 's2s_' . $name; }
+function s2s_now() { return gmdate( 'Y-m-d H:i:s' ); }
+
+function s2s_ops_activate() {
+	$host  = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+	$count = (int) wp_count_posts( 'page' )->publish + (int) wp_count_posts( 'post' )->publish;
+	if ( in_array( $host, array( 's2sgrowth.com', 'www.s2sgrowth.com' ), true ) || class_exists( 'WooCommerce' ) || $count > 10 ) {
+		wp_die( 'Not activated. S2S Operations Centre puts the whole site behind a login, so it must be installed on its own WordPress site, such as team.s2sgrowth.com, not on a public website. Nothing was changed.', 'Wrong site', array( 'back_link' => true ) );
+	}
+	if ( ! get_current_user_id() && ! get_option( 's2s_owner' ) ) {
+		wp_die( 'Activate this plugin from the Plugins page while signed in as the owner.' );
+	}
+	s2s_ops_tables();
+	add_role( 's2s_staff', 'S2S staff', array( 'read' => true ) );
+	add_role( 's2s_manager', 'S2S manager', array( 'read' => true ) );
+	if ( ! get_option( 's2s_owner' ) ) { update_option( 's2s_owner', get_current_user_id(), true ); }
+	update_option( 'blog_public', 0 );
+	update_option( 'users_can_register', 0 );
+	s2s_audit( 'Turned on the Operations Centre' );
+}
+
+/** Uploading a newer version does not run activation, so tables are brought up to date here, once. */
+add_action( 'init', function () {
+	if ( (int) get_option( 's2s_db' ) >= 3 || ! get_option( 's2s_owner' ) ) { return; }
+	if ( (int) get_option( 's2s_db_lock' ) && time() - (int) get_option( 's2s_db_lock' ) > 300 ) { delete_option( 's2s_db_lock' ); }
+	if ( ! add_option( 's2s_db_lock', time(), '', false ) ) { return; }
+	s2s_ops_tables();
+	if ( (int) get_option( 's2s_db' ) >= 3 ) { s2s_add_own_brands(); }
+	delete_option( 's2s_db_lock' );
+}, 0 );
+
+/** Psalmkin and Measurement Studio join the client list once, if they are not there already. */
+function s2s_add_own_brands() {
+	global $wpdb;
+	if ( get_option( 's2s_brands' ) || ! (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . s2s_t( 'clients' ) ) ) { return; }
+	update_option( 's2s_brands', 1 );
+	foreach ( array( 'Psalmkin' => 'Bible animation series for kids', 'Measurement Studio' => 'Remote measuring tool for fashion designers' ) as $name => $what ) {
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SELECT id FROM ' . s2s_t( 'clients' ) . ' WHERE name = %s', $name ) ) ) {
+			$wpdb->insert( s2s_t( 'clients' ), array( 'name' => $name, 'stage' => 'Active', 'lead_id' => s2s_owner_id(), 'industry' => $what, 'notes' => '', 'created_at' => s2s_now(), 'updated_at' => s2s_now() ) );
+		}
+	}
+}
+
+function s2s_ops_tables() {
+	global $wpdb;
+	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+	$c = $wpdb->get_charset_collate();
+	dbDelta( "CREATE TABLE " . s2s_t( 'clients' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  name varchar(200) NOT NULL,
+  stage varchar(20) NOT NULL,
+  lead_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  industry varchar(200) NOT NULL DEFAULT '',
+  services varchar(400) NOT NULL DEFAULT '',
+  contact varchar(200) NOT NULL DEFAULT '',
+  email varchar(200) NOT NULL DEFAULT '',
+  notes text NOT NULL,
+  link varchar(500) NOT NULL DEFAULT '',
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id)
+) $c;" );
+	dbDelta( "CREATE TABLE " . s2s_t( 'log' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  client_id bigint(20) unsigned NOT NULL,
+  kind varchar(10) NOT NULL,
+  channel varchar(20) NOT NULL,
+  day varchar(10) NOT NULL,
+  body text NOT NULL,
+  needs_reply tinyint(1) NOT NULL DEFAULT 0,
+  answered tinyint(1) NOT NULL DEFAULT 0,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY client_id (client_id)
+) $c;" );
+	dbDelta( "CREATE TABLE " . s2s_t( 'tasks' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  client_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  title varchar(400) NOT NULL,
+  owner_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  due varchar(10) NOT NULL DEFAULT '',
+  status varchar(20) NOT NULL,
+  area varchar(30) NOT NULL DEFAULT 'Client work',
+  link varchar(500) NOT NULL DEFAULT '',
+  details varchar(4000) NOT NULL DEFAULT '',
+  cleared tinyint(1) NOT NULL DEFAULT 0,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY client_id (client_id)
+) $c;" );
+	dbDelta( "CREATE TABLE " . s2s_t( 'comments' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  client_id bigint(20) unsigned NOT NULL,
+  user_id bigint(20) unsigned NOT NULL,
+  body text NOT NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY client_id (client_id)
+) $c;" );
+	dbDelta( "CREATE TABLE " . s2s_t( 'access' ) . " (
+  client_id bigint(20) unsigned NOT NULL,
+  user_id bigint(20) unsigned NOT NULL,
+  PRIMARY KEY  (client_id,user_id)
+) $c;" );
+	dbDelta( "CREATE TABLE " . s2s_t( 'audit' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  action varchar(300) NOT NULL,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id)
+) $c;" );
+	dbDelta( "CREATE TABLE " . s2s_t( 'inquiries' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  name varchar(200) NOT NULL,
+  email varchar(200) NOT NULL DEFAULT '',
+  phone varchar(60) NOT NULL DEFAULT '',
+  source varchar(100) NOT NULL DEFAULT '',
+  body text NOT NULL,
+  owner_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  cleared tinyint(1) NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id)
+) $c;" );
+	dbDelta( "CREATE TABLE " . s2s_t( 'history' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  kind varchar(20) NOT NULL,
+  ref_id bigint(20) unsigned NOT NULL,
+  client_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  client varchar(200) NOT NULL DEFAULT '',
+  title varchar(400) NOT NULL DEFAULT '',
+  details text NOT NULL,
+  action varchar(20) NOT NULL,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY client_id (client_id)
+) $c;" );
+	foreach ( array( 'clients' => 'link', 'tasks' => 'cleared', 'inquiries' => 'cleared', 'history' => 'action' ) as $t => $col ) {
+		if ( ! in_array( $col, (array) $wpdb->get_col( 'SHOW COLUMNS FROM ' . s2s_t( $t ) ), true ) ) { return; } // Try again on the next visit.
+	}
+	if ( (int) get_option( 's2s_db' ) < 3 ) { // Anything cleared before history existed is listed without a name.
+		foreach ( array( 'tasks', 'inquiries' ) as $t ) {
+			foreach ( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( $t ) . ' WHERE cleared = 1' ) as $row ) { s2s_history( $t, $row, 'Cleared', 0, $row->updated_at ); }
+		}
+	}
+	update_option( 's2s_db', 3 );
+}
+
+/** The one owner account. 0 only if that account no longer exists. */
+function s2s_owner_id() {
+	static $ok = array();
+	$id = (int) get_option( 's2s_owner' );
+	if ( ! $id ) { return 0; }
+	if ( ! isset( $ok[ $id ] ) ) { $ok[ $id ] = (bool) get_userdata( $id ); }
+	return $ok[ $id ] ? $id : 0;
+}
+
+/** owner, manager, staff, or '' for no access. */
+function s2s_role( $user_id ) {
+	$user_id = (int) $user_id;
+	if ( ! $user_id ) { return ''; }
+	if ( $user_id === s2s_owner_id() ) { return 'owner'; }
+	if ( get_user_meta( $user_id, 's2s_off', true ) ) { return ''; }
+	$u = get_userdata( $user_id );
+	if ( ! $u ) { return ''; }
+	if ( in_array( 's2s_manager', $u->roles, true ) ) { return 'manager'; }
+	if ( in_array( 's2s_staff', $u->roles, true ) ) { return 'staff'; }
+	return '';
+}
+function s2s_sees_all( $user_id ) { return in_array( s2s_role( $user_id ), array( 'owner', 'manager' ), true ); }
+
+function s2s_client_ids( $user_id ) {
+	global $wpdb;
+	return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( 'SELECT client_id FROM ' . s2s_t( 'access' ) . ' WHERE user_id = %d', $user_id ) ) );
+}
+function s2s_can_client( $user_id, $client_id ) {
+	if ( s2s_sees_all( $user_id ) ) { return true; }
+	return 'staff' === s2s_role( $user_id ) && in_array( (int) $client_id, s2s_client_ids( $user_id ), true );
+}
+function s2s_can_inquiry( $user_id, $q ) {
+	return s2s_sees_all( $user_id ) || ( 'staff' === s2s_role( $user_id ) && in_array( (int) $user_id, array( (int) $q->owner_id, (int) $q->user_id ), true ) );
+}
+function s2s_can_task( $user_id, $t ) {
+	if ( s2s_sees_all( $user_id ) ) { return true; }
+	if ( 'staff' !== s2s_role( $user_id ) ) { return false; }
+	return (int) $t->client_id ? s2s_can_client( $user_id, $t->client_id ) : in_array( (int) $user_id, array( (int) $t->owner_id, (int) $t->user_id ), true );
+}
+
+/** Everyone with an account here, switched off or not. */
+function s2s_people() {
+	$ids = get_users( array( 'role__in' => array( 's2s_staff', 's2s_manager' ), 'fields' => 'ID', 'orderby' => 'display_name' ) );
+	if ( s2s_owner_id() ) { array_unshift( $ids, s2s_owner_id() ); }
+	return array_map( 'get_userdata', array_unique( array_map( 'intval', $ids ) ) );
+}
+function s2s_name( $user_id ) {
+	$u = $user_id ? get_userdata( $user_id ) : null;
+	return $u ? $u->display_name : 'Imported record';
+}
+/** A permanent line for every item cleared, finished, answered, brought back or deleted. Nothing in the dashboard can edit or remove these. */
+function s2s_history( $kind, $row, $action, $user_id = null, $at = null ) {
+	global $wpdb;
+	$cid  = 'clients' === $kind ? (int) $row->id : (int) ( $row->client_id ?? 0 );
+	$body = (string) ( $row->body ?? $row->details ?? $row->notes ?? '' );
+	$wpdb->insert( s2s_t( 'history' ), array(
+		'kind'       => $kind,
+		'ref_id'     => (int) $row->id,
+		'client_id'  => $cid,
+		'client'     => $cid ? (string) $wpdb->get_var( $wpdb->prepare( 'SELECT name FROM ' . s2s_t( 'clients' ) . ' WHERE id = %d', $cid ) ) : '',
+		'title'      => mb_substr( (string) ( $row->title ?? $row->name ?? '' ), 0, 400 ),
+		'details'    => mb_substr( $body, 0, 2000 ),
+		'action'     => $action,
+		'user_id'    => null === $user_id ? get_current_user_id() : $user_id,
+		'created_at' => $at ?: s2s_now(),
+	) );
+}
+function s2s_audit( $action, $user_id = null ) {
+	global $wpdb;
+	$wpdb->insert( s2s_t( 'audit' ), array( 'user_id' => null === $user_id ? get_current_user_id() : $user_id, 'action' => mb_substr( $action, 0, 300 ), 'created_at' => s2s_now() ) );
+	if ( $wpdb->insert_id && 0 === $wpdb->insert_id % 200 ) {
+		$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . s2s_t( 'audit' ) . ' WHERE id < %d', $wpdb->insert_id - 5000 ) );
+	}
+}
