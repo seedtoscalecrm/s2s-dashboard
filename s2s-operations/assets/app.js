@@ -5,9 +5,9 @@ const $ = i => document.getElementById(i);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const STAGES = [['Active','active'],['Prospect','prospect'],['On hold','hold'],['Past','past'],['To confirm','confirm']];
 const TS = ['To do','Doing','Waiting on client','Done'], CH = ['Email','Call','WhatsApp','Meeting','Social message','Other'];
-const VIEWS = ['today','clients','replies','tasks','inquiries','history','team','time','security'];
+const VIEWS = ['today','clients','prospects','replies','tasks','inquiries','history','team','time','security'];
 let D = null, sec = null, dlg = null, raw = '';
-const S = { view:'today', q:'', stage:'', lead:0, kind:'', client:0, owner:'', area:'', cleared:'', hq:'', ha:'', hw:'' };
+const S = { view:'today', q:'', pq:'', stage:'', lead:0, kind:'', client:0, owner:'', area:'', cleared:'', hq:'', ha:'', hw:'' };
 let H = [];
 const AREAS = ['Client work','Follow-up','Recruitment','Business development','Content','Admin','Other'], SRC = ['Website','Email','Instagram','LinkedIn','WhatsApp','Referral','Call','Other'];
 
@@ -104,10 +104,13 @@ function draw() {
   put('ilist', D.inquiries.filter(q => S.cleared ? q.cleared : !q.cleared).slice(0, 200).map(inqRow).join(''), S.cleared ? 'Nothing cleared yet.' : 'All clear. No inquiries waiting.');
   put('need', (inq.length ? `<div class="row"><p><b>${pl(inq.length, 'inquiry', 'inquiries')} waiting.</b></p><div class="act"><button data-go="inquiries">See inquiries</button></div></div>` : '') + (isOwner() && !D.two_step ? '<div class="row"><p><b>Turn on two-step sign-in before you add staff.</b></p><div class="act"><button data-go="security">Open Security</button></div></div>' : '') + ow.map(l => logRow(l)).join('') + [...late, ...soon].filter(t => t.owner_id !== D.me.id).map(t => taskRow(t)).join('') + (nod.length ? `<div class="row"><p>${pl(nod.length, 'open task has', 'open tasks have')} no due date yet.</p><div class="act"><button data-go="tasks">See tasks</button></div></div>` : ''), 'Nothing else is waiting on us today.');
   put('feed', D.log.slice(0, 8).map(l => logRow(l)).join(''), 'No replies logged yet. Log the first one when a client gets back to you.');
-  sel('fs', opts(STAGES.map(s => s[0]), S.stage, 'All stages')); sel('fo', opts(pOpts(), S.lead, 'Any lead')); sel('fw', opts([[D.me.id, 'My tasks'], ...pOpts(p => p.id !== D.me.id), ['-', 'No one assigned']], S.owner, 'Everyone')); sel('fa', opts(AREAS, S.area, 'All types')); sel('fc', opts(cs.map(c => [c.id, c.name]), S.client, 'All clients'));
+  sel('fs', opts(STAGES.map(s => s[0]).filter(s => s !== 'Prospect'), S.stage, 'All stages')); sel('fo', opts(pOpts(), S.lead, 'Any lead')); sel('fw', opts([[D.me.id, 'My tasks'], ...pOpts(p => p.id !== D.me.id), ['-', 'No one assigned']], S.owner, 'Everyone')); sel('fa', opts(AREAS, S.area, 'All types')); sel('fc', opts(cs.map(c => [c.id, c.name]), S.client, 'All clients'));
   const q = S.q.toLowerCase(), ord = STAGES.map(s => s[0]);
-  const rows = cs.filter(c => (!S.stage || c.stage === S.stage) && (!+S.lead || c.lead_id === +S.lead) && (!q || [c.name, c.services, c.contact, c.industry, c.email].join(' ').toLowerCase().includes(q))).sort((a, b) => ord.indexOf(a.stage) - ord.indexOf(b.stage) || a.name.localeCompare(b.name));
-  put('clist', rows.length ? '<div class="cl h"><span>Client</span><span>Stage</span><span>Lead</span><span>Latest</span><span>Next step</span></div>' + rows.map(c => { const l = D.log.find(x => x.client_id === c.id), t = op.find(x => x.client_id === c.id); return `<div class="cl"><div><button class="name" data-open="view" data-id="${c.id}">${esc(c.name)}</button><p class="small mut">${esc(c.services || c.industry)}</p></div><div>${pill(c.stage)}</div><div><i>Lead: </i>${c.lead_id ? av(c.lead_id, 'sm') + esc(who(c.lead_id)) : 'Not set'}</div><div class="small"><i>Latest: </i>${l ? esc(l.body.length > 160 ? l.body.slice(0, 160) + '…' : l.body) + ` <span class="mut">${nice(day(l.day))}</span>` : '<span class="mut">Nothing logged yet</span>'}</div><div class="small"><i>Next: </i>${t ? esc(t.title) + (t.due ? '<br>' + due(t) : '') : '<span class="mut">No open task</span>'}</div></div>`; }).join('') : '', cs.length ? 'No client matches that search.' : boss() ? 'No clients yet. Add the first one, or import your records under Security.' : 'No clients assigned to you yet. Ask an admin to assign you one.');
+  const rows = cs.filter(c => c.stage !== 'Prospect' && (!S.stage || c.stage === S.stage) && (!+S.lead || c.lead_id === +S.lead) && (!q || [c.name, c.services, c.contact, c.industry, c.email].join(' ').toLowerCase().includes(q))).sort((a, b) => ord.indexOf(a.stage) - ord.indexOf(b.stage) || a.name.localeCompare(b.name));
+  const table = (r, pr) => r.length ? `<div class="cl h"><span>${pr ? 'Prospect' : 'Client'}</span><span>${pr ? '' : 'Stage'}</span><span>Lead</span><span>Latest</span><span>Next step</span></div>` + r.map(c => { const l = D.log.find(x => x.client_id === c.id), t = op.find(x => x.client_id === c.id); return `<div class="cl"><div><button class="name" data-open="view" data-id="${c.id}">${esc(c.name)}</button><p class="small mut">${esc(c.services || c.industry)}</p></div><div>${pr && boss() ? `<button class="sm" data-do="win" data-id="${c.id}">Make client</button>` : pill(c.stage)}</div><div><i>Lead: </i>${c.lead_id ? av(c.lead_id, 'sm') + esc(who(c.lead_id)) : 'Not set'}</div><div class="small"><i>Latest: </i>${l ? esc(l.body.length > 160 ? l.body.slice(0, 160) + '…' : l.body) + ` <span class="mut">${nice(day(l.day))}</span>` : '<span class="mut">Nothing logged yet</span>'}</div><div class="small"><i>Next: </i>${t ? esc(t.title) + (t.due ? '<br>' + due(t) : '') : '<span class="mut">No open task</span>'}</div></div>`; }).join('') : '';
+  put('clist', table(rows), cs.some(c => c.stage !== 'Prospect') ? 'No client matches that search.' : boss() ? 'No clients yet. Add the first one, or make a prospect a client.' : 'No clients assigned to you yet. Ask an admin to assign you one.');
+  const pq = S.pq.toLowerCase(), prs = cs.filter(c => c.stage === 'Prospect');
+  put('prlist', table(prs.filter(c => !pq || [c.name, c.services, c.contact, c.industry, c.email].join(' ').toLowerCase().includes(pq)).sort((a, b) => a.name.localeCompare(b.name)), true), prs.length ? 'No prospect matches that search.' : 'No prospects here yet.');
   put('rlist', D.log.filter(l => (!+S.client || l.client_id === +S.client) && (!S.kind || (S.kind === 'owed' ? owed(l) : l.kind === S.kind))).slice(0, 200).map(l => logRow(l)).join(''), 'Nothing here yet.');
   const tk = [...op, ...D.tasks.filter(t => t.status === 'Done' && !t.cleared).slice(0, 100)].filter(t => !S.area || t.area === S.area).filter(t => !S.owner || (S.owner === '-' ? !t.owner_id : t.owner_id === +S.owner));
   put('tlist', TS.map(x => { const l = tk.filter(t => t.status === x); return `<div><h3>${x} <span>${l.length}</span></h3>${l.map(card).join('') || '<p class="empty">None</p>'}</div>`; }).join(''), '');
@@ -185,7 +188,7 @@ const F = {
   log:[['client_id','Client','client',1],['kind','What is it?',[['reply','Client reply'],['update','Team update']]],['channel','How it came in',CH],['day','Date','date'],['body','What was said or done','area',1],['needs_reply','This needs an answer from us','check',1]],
   task:[['title','What needs doing','text',1],['client_id','Client','client'],['owner_id','Assign to','owner'],['due','Due date','date'],['status','Status',TS],['area','Type of work',AREAS],['link','Google Drive or other link','url',1],['details','Details','area',1]],
   inquiry:[['name','Who is it from?','text'],['source','Where it came from',SRC],['email','Email','text'],['phone','Phone','text'],['owner_id','Assign to','anyone',1],['body','What they asked','area',1]],
-  team:[],
+  team:[], main:[],
   person:[['name','Name','text'],['email','Work email','email'],['role','Role',[['staff','Staff: assigned clients only'],['manager','Admin: every client, assigning and time']],1]] };
 const COL = { client:'clients', log:'log', task:'tasks', person:'people', inquiry:'inquiries' };
 function show(d) {
@@ -200,6 +203,9 @@ function show(d) {
     $('body').innerHTML = pill(old.stage) + `<dl class="facts">${fact('Lead', old.lead_id && who(old.lead_id)) + fact('Services', old.services) + fact('Industry', old.industry) + fact('Contact', old.contact) + fact('Email', old.email) + fact('Notes', old.notes) + fact('Team', old.people.map(who).join(', ') || 'No one assigned yet') + (old.link ? `<dt>Files</dt><dd>${link(old.link)}</dd>` : '')}</dl><div class="foot"><button class="go" data-open="log" data-c="${d.id}">Log a reply or update</button><button data-open="task" data-c="${d.id}">Add task</button>${boss() ? `<button data-open="team" data-id="${d.id}">Assign people</button>` : ''}<button data-open="client" data-id="${d.id}">Edit client</button></div>`
       + `<h3>Comments</h3><div class="cm"><textarea id="cbody" aria-label="Comment" placeholder="Write a comment. Type @ and a name to email someone."></textarea>${names.length ? `<div class="chips">${names.map(p => `<button data-at="${esc(p.name)}">@${esc(p.name)}</button>`).join('')}</div>` : ''}<p class="${d.ok ? 'ok' : 'bad'}" id="err" role="alert">${esc(d.msg)}</p><button data-do="comment" data-id="${d.id}">Post comment</button></div><div class="list">${C.map(c => `<div class="row"><div><span class="mut small">${av(c.user_id, 'sm')}<b>${esc(who(c.user_id))}</b>, ${when(c.created_at)}</span><p class="pre">${esc(c.body)}</p></div><div class="act">${boss() || c.user_id === D.me.id ? `<button class="txt small" data-do="delc" data-id="${c.id}">Delete</button>` : ''}</div></div>`).join('') || '<p class="empty">No comments yet.</p>'}</div>`
       + `<h3>Tasks</h3><div class="list">${T.map(t => taskRow(t, false)).join('') || '<p class="empty">No tasks yet.</p>'}</div><h3>History</h3><div class="list">${L.map(l => logRow(l, false)).join('') || '<p class="empty">Nothing logged yet.</p>'}</div>`;
+  } else if (d.type === 'main') {
+    $('dt').textContent = 'Choose main clients';
+    $('body').innerHTML = `<p>Tick your main clients. Everyone you leave unticked moves to Prospects. Their notes, tasks and history stay with them.</p><fieldset class="pick" id="pick"><legend>Main clients</legend>${D.clients.filter(c => c.stage !== 'Past').sort((a, b) => a.name.localeCompare(b.name)).map(c => `<label><input type="checkbox" value="${c.id}"${c.stage === 'Active' ? ' checked' : ''}>${esc(c.name)}</label>`).join('')}</fieldset><p class="small mut">Past clients stay where they are.</p><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">Save</button></div>`;
   } else if (d.type === 'team') {
     $('dt').textContent = 'Assign people to ' + old.name;
     $('body').innerHTML = `<form class="f"><label class="full">Lead<select id="f-lead">${opts(pOpts(() => true, true), old.lead_id, 'Not set')}</select></label><fieldset class="pick" id="pick"><legend>Working on this client</legend>${D.people.filter(p => !p.off).map(p => `<label><input type="checkbox" value="${p.id}"${old.people.includes(p.id) ? ' checked' : ''}>${esc(p.name)}</label>`).join('')}</fieldset></form><p class="small mut">Anyone you add gets an email. Staff you untick can no longer see this client.</p><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">Save</button></div>`;
@@ -233,10 +239,11 @@ async function save(b) {
   const d = dlg, v = {}, old = d.id && d.type !== 'team' ? D[COL[d.type]].find(x => x.id === d.id) : null;
   F[d.type].forEach(([k, , t]) => { const n = $('f-' + k); if (!n || n.disabled) return; const x = t === 'check' ? (n.checked ? 1 : 0) : /_id$/.test(k) ? +n.value : n.value.trim(); if (!old || x !== old[k]) v[k] = x; });
   if (d.type === 'team') { v.lead_id = +$('f-lead').value; v.people = [...$('pick').querySelectorAll('input:checked')].map(n => +n.value); }
+  if (d.type === 'main') v.ids = [...$('pick').querySelectorAll('input:checked')].map(n => +n.value);
   if (d.type === 'person') v.clients = [...$('pick').querySelectorAll('input:checked')].map(n => +n.value);
   const label = b.textContent; b.disabled = true; b.textContent = 'Saving…'; $('err').textContent = '';
   try {
-    const r = Object.keys(v).length ? await api(d.type === 'team' ? 'clients/' + d.id + '/team' : COL[d.type] + (d.id ? '/' + d.id : ''), 'POST', v) : {};
+    const r = Object.keys(v).length ? await api(d.type === 'main' ? 'main-clients' : d.type === 'team' ? 'clients/' + d.id + '/team' : COL[d.type] + (d.id ? '/' + d.id : ''), 'POST', v) : {};
     if (d.from) await api('inquiries/' + d.from, 'POST', { cleared:1 });
     await load().catch(() => {});
     if (dlg !== d) return;
@@ -258,6 +265,7 @@ const acts = {
   drive: async () => { await api('drive', 'POST', { link:$('dlink').value.trim() }); say('Google Drive link saved.'); },
   intake: async (id, b) => { if (sec.intake && !sure(b, 'Tap again to replace the old key')) return false; const r = await api('intake-key', 'POST'); $('ikey').textContent = 'Address: ' + r.url + '\nHeader: X-S2S-Key\nKey: ' + r.key + '\nCopy it now. It is not shown again.'; return false; },
   move: (id, b) => api('tasks/' + id, 'POST', { status:b.dataset.to }),
+  win: async id => { const c = client(id); await api('clients/' + id, 'POST', { stage:'Active' }); say(c.name + ' is now a main client. Open it to assign people.'); },
   done: id => api('tasks/' + id, 'POST', { status:'Done' }),
   reopen: id => api('tasks/' + id, 'POST', { status:'To do' }),
   invite: async id => { await api('people/' + id + '/invite', 'POST'); say('Invitation sent.'); },
@@ -285,6 +293,7 @@ document.addEventListener('click', async e => {
   if (s.who) { S.owner = s.who; S.area = ''; $('fw')._h = ''; $('fa')._h = ''; location.hash = 'tasks'; return; }
   if (s.pros) { const q = D.inquiries.find(x => x.id === +s.pros); return show({ type:'client', id:0, from:q.id, pre:{ name:q.name, contact:q.name, email:q.email, notes:q.body, stage:'Prospect' } }); }
   if (s.go) { location.hash = s.go; return; }
+  if (s.stage === 'Prospect') { location.hash = 'prospects'; return; }
   if (s.stage) { S.stage = s.stage; $('fs')._h = ''; if (S.view === 'clients') draw(); else location.hash = 'clients'; return; }
   if (s.do) {
     b.disabled = true;
@@ -299,7 +308,7 @@ document.addEventListener('change', async e => {
   try { const r = await api('import', 'POST', JSON.parse(await e.target.files[0].text())); say(`Imported ${pl(r.clients, 'client')}, ${pl(r.log, 'entry', 'entries')} and ${pl(r.tasks, 'task')}.`); await load(); await drawSec(); }
   catch (x) { say(x instanceof SyntaxError ? 'That is not an S2S records file.' : x.message); }
 });
-[['q','q'],['fs','stage'],['fo','lead'],['fk','kind'],['fc','client'],['fw','owner'],['fa','area'],['fi','cleared']].forEach(([i, k]) => $(i).addEventListener('input', e => { S[k] = e.target.value; draw(); }));
+[['q','q'],['pq','pq'],['fs','stage'],['fo','lead'],['fk','kind'],['fc','client'],['fw','owner'],['fa','area'],['fi','cleared']].forEach(([i, k]) => $(i).addEventListener('input', e => { S[k] = e.target.value; draw(); }));
 function route() {
   const h = location.hash.slice(1), m = /^client-(\d+)$/.exec(h);
   if (m) { draw(); if (client(+m[1])) show({ type:'view', id:+m[1] }); else say('That client is not on your list. Ask an admin to assign it to you.'); return; }

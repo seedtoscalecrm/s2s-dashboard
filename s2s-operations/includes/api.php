@@ -24,6 +24,7 @@ add_action( 'rest_api_init', function () {
 	$r( '/(?P<kind>clients|log|tasks|inquiries)/(?P<id>\d+)', 'POST', 's2s_api_save', $any );
 	$r( '/clients/(?P<id>\d+)/team', 'POST', 's2s_api_team', $boss );
 	$r( '/history', 'GET', 's2s_api_history', $any );
+	$r( '/main-clients', 'POST', 's2s_api_main_clients', $boss );
 	$r( '/clear-done', 'POST', 's2s_api_clear_done', $any );
 	$r( '/repo', 'POST', 's2s_api_repo', $owner );
 	$r( '/backup', 'GET', 's2s_api_backup', $owner );
@@ -401,6 +402,23 @@ function s2s_api_team( $q ) {
 		if ( false === strpos( $m, 'did not' ) ) { $ok[] = s2s_name( $u ); } else { $bad[] = s2s_name( $u ); }
 	}
 	return array( 'told' => trim( ( $ok ? 'Saved. Emailed ' . implode( ', ', $ok ) . '.' : 'Saved.' ) . ( $bad ? ' The email to ' . implode( ', ', $bad ) . ' did not send.' : '' ) ) );
+}
+
+/* ---- Main clients become Active and everyone else a prospect. Past clients are left alone. ---- */
+function s2s_api_main_clients( $q ) {
+	global $wpdb;
+	$ids = $q->get_json_params()['ids'] ?? null;
+	$ids = is_array( $ids ) ? array_filter( array_map( 'absint', $ids ) ) : array();
+	if ( ! $ids ) { return s2s_err( 'Tick at least one main client.' ); }
+	$up = 0; $down = 0;
+	foreach ( $wpdb->get_results( 'SELECT id, name, stage FROM ' . s2s_t( 'clients' ) . " WHERE stage <> 'Past'" ) as $c ) {
+		$to = in_array( (int) $c->id, $ids, true ) ? 'Active' : 'Prospect';
+		if ( $to === $c->stage ) { continue; }
+		$wpdb->update( s2s_t( 'clients' ), array( 'stage' => $to, 'updated_at' => s2s_now() ), array( 'id' => $c->id ) );
+		s2s_audit( 'Moved ' . $c->name . ' from ' . $c->stage . ' to ' . $to );
+		if ( 'Active' === $to ) { $up++; } else { $down++; }
+	}
+	return array( 'told' => 'Saved. ' . $up . ' moved to main clients and ' . $down . ' to prospects.' );
 }
 
 /* ---- Clearing finished tasks off the board. They stay in the records. ---- */
