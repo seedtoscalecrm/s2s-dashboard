@@ -190,6 +190,9 @@ function s2s_api_save( $q ) {
 		elseif ( 'tasks' === $kind && $old->status !== $now->status && in_array( 'Done', array( $old->status, $now->status ), true ) ) { s2s_history( $kind, $now, 'Done' === $now->status ? 'Finished' : 'Reopened' ); }
 		if ( 'log' === $kind && (int) $old->answered !== (int) $now->answered ) { s2s_history( $kind, $now, $now->answered ? 'Answered' : 'Reopened' ); }
 	}
+	foreach ( array( 'clients' => array( 'lead_id', 'Lead' ), 'tasks' => array( 'owner_id', 'Assigned person' ), 'inquiries' => array( 'owner_id', 'Assigned person' ) ) as $k => $f ) {
+		if ( $k === $kind && isset( $d[ $f[0] ] ) && (int) $d[ $f[0] ] !== (int) ( $old->{$f[0]} ?? 0 ) ) { s2s_assigned( $kind, s2s_row( $kind, $id ), s2s_moved( $f[1], $old->{$f[0]} ?? 0, $d[ $f[0] ] ) ); }
+	}
 	if ( ! empty( $d['lead_id'] ) ) { s2s_grant( $d['lead_id'], $id ); }
 	if ( 'clients' === $kind ) { s2s_audit( ( $old ? 'Edited client ' : 'Added client ' ) . ( $d['name'] ?? $old->name ) ); }
 	$out = array( 'id' => $id );
@@ -219,6 +222,7 @@ function s2s_grant( $user_id, $client_id ) {
 	if ( in_array( (int) $client_id, s2s_client_ids( $user_id ), true ) ) { return; }
 	$wpdb->insert( s2s_t( 'access' ), array( 'client_id' => $client_id, 'user_id' => $user_id ) );
 	s2s_audit( 'Gave ' . s2s_name( $user_id ) . ' access to ' . ( s2s_row( 'clients', $client_id )->name ?? '' ) );
+	s2s_assigned( 'clients', s2s_row( 'clients', $client_id ), 'Added ' . s2s_name( $user_id ) . ' to the team' );
 }
 
 function s2s_api_delete( $q ) {
@@ -301,6 +305,9 @@ function s2s_api_person( $q ) {
 		foreach ( array_diff( $want, $have ) as $c ) { if ( s2s_row( 'clients', $c ) ) { s2s_grant( $id, $c ); } }
 		foreach ( array_diff( $have, $want ) as $c ) {
 			$wpdb->delete( s2s_t( 'access' ), array( 'client_id' => $c, 'user_id' => $id ) );
+			$was = s2s_row( 'clients', $c );
+			if ( $was && (int) $was->lead_id === $id ) { s2s_assigned( 'clients', $was, s2s_moved( 'Lead', $id, 0 ) ); }
+			s2s_assigned( 'clients', $was, 'Removed ' . s2s_name( $id ) . ' from the team' );
 			$wpdb->update( s2s_t( 'clients' ), array( 'lead_id' => 0 ), array( 'id' => $c, 'lead_id' => $id ) );
 			s2s_audit( 'Removed ' . s2s_name( $id ) . ' from ' . ( s2s_row( 'clients', $c )->name ?? 'a deleted client' ) );
 		}
@@ -392,7 +399,9 @@ function s2s_api_team( $q ) {
 	foreach ( array_diff( $have, $want ) as $u ) {
 		$wpdb->delete( s2s_t( 'access' ), array( 'client_id' => $c->id, 'user_id' => $u ) );
 		s2s_audit( 'Removed ' . s2s_name( $u ) . ' from ' . $c->name );
+		s2s_assigned( 'clients', $c, 'Removed ' . s2s_name( $u ) . ' from the team' );
 	}
+	if ( $lead !== (int) $c->lead_id ) { s2s_assigned( 'clients', $c, s2s_moved( 'Lead', $c->lead_id, $lead ) ); }
 	$wpdb->update( s2s_t( 'clients' ), array( 'lead_id' => $lead, 'updated_at' => s2s_now() ), array( 'id' => $c->id ) );
 	$ok = array(); $bad = array();
 	foreach ( array_diff( $want, $have ) as $u ) {

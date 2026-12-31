@@ -237,6 +237,18 @@ function s2s_history( $kind, $row, $action, $user_id = null, $at = null ) {
 		'created_at' => $at ?: s2s_now(),
 	) );
 }
+/** A permanent line for every change of who is responsible: who, from whom, by whom and when. */
+function s2s_assigned( $kind, $row, $text ) {
+	if ( ! $row ) { return; }
+	$row = clone $row;
+	$row->body = $text;
+	s2s_history( $kind, $row, 'Assigned' );
+}
+function s2s_moved( $what, $from, $to ) {
+	$from = (int) $from; $to = (int) $to;
+	if ( $from && $to ) { return $what . ' changed from ' . s2s_name( $from ) . ' to ' . s2s_name( $to ); }
+	return $to ? $what . ' set to ' . s2s_name( $to ) : $what . ' removed: ' . s2s_name( $from );
+}
 function s2s_audit( $action, $user_id = null ) {
 	global $wpdb;
 	$wpdb->insert( s2s_t( 'audit' ), array( 'user_id' => null === $user_id ? get_current_user_id() : $user_id, 'action' => mb_substr( $action, 0, 300 ), 'created_at' => s2s_now() ) );
