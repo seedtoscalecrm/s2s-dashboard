@@ -25,11 +25,11 @@ function s2s_ops_activate() {
 
 /** Uploading a newer version does not run activation, so tables are brought up to date here, once. */
 add_action( 'init', function () {
-	if ( (int) get_option( 's2s_db' ) >= 3 || ! get_option( 's2s_owner' ) ) { return; }
+	if ( (int) get_option( 's2s_db' ) >= 4 || ! get_option( 's2s_owner' ) ) { return; }
 	if ( (int) get_option( 's2s_db_lock' ) && time() - (int) get_option( 's2s_db_lock' ) > 300 ) { delete_option( 's2s_db_lock' ); }
 	if ( ! add_option( 's2s_db_lock', time(), '', false ) ) { return; }
 	s2s_ops_tables();
-	if ( (int) get_option( 's2s_db' ) >= 3 ) { s2s_add_own_brands(); }
+	if ( (int) get_option( 's2s_db' ) >= 4 ) { s2s_add_own_brands(); }
 	delete_option( 's2s_db_lock' );
 }, 0 );
 
@@ -144,7 +144,22 @@ function s2s_ops_tables() {
   PRIMARY KEY  (id),
   KEY client_id (client_id)
 ) $c;" );
-	foreach ( array( 'clients' => 'link', 'tasks' => 'cleared', 'inquiries' => 'cleared', 'history' => 'action' ) as $t => $col ) {
+	dbDelta( "CREATE TABLE " . s2s_t( 'days' ) . " (
+  user_id bigint(20) unsigned NOT NULL,
+  day varchar(10) NOT NULL,
+  first_at datetime NOT NULL,
+  last_at datetime NOT NULL,
+  seconds int(10) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY  (user_id,day)
+) $c;" );
+	dbDelta( "CREATE TABLE " . s2s_t( 'photos' ) . " (
+  user_id bigint(20) unsigned NOT NULL,
+  kind varchar(10) NOT NULL,
+  stamp varchar(12) NOT NULL,
+  data longtext NOT NULL,
+  PRIMARY KEY  (user_id,kind)
+) $c;" );
+	foreach ( array( 'clients' => 'link', 'tasks' => 'cleared', 'inquiries' => 'cleared', 'history' => 'action', 'days' => 'seconds', 'photos' => 'data' ) as $t => $col ) {
 		if ( ! in_array( $col, (array) $wpdb->get_col( 'SHOW COLUMNS FROM ' . s2s_t( $t ) ), true ) ) { return; } // Try again on the next visit.
 	}
 	if ( (int) get_option( 's2s_db' ) < 3 ) { // Anything cleared before history existed is listed without a name.
@@ -152,7 +167,7 @@ function s2s_ops_tables() {
 			foreach ( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( $t ) . ' WHERE cleared = 1' ) as $row ) { s2s_history( $t, $row, 'Cleared', 0, $row->updated_at ); }
 		}
 	}
-	update_option( 's2s_db', 3 );
+	update_option( 's2s_db', 4 );
 }
 
 /** The one owner account. 0 only if that account no longer exists. */
