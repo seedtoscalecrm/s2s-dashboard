@@ -473,7 +473,7 @@ function s2s_api_history() {
 function s2s_api_backup() {
 	global $wpdb;
 	$out = array( 'format' => 's2s-backup-1', 'made' => s2s_now(), 'people' => array_map( function ( $u ) { return array( 'id' => $u->ID, 'name' => $u->display_name, 'email' => $u->user_email, 'role' => s2s_role( $u->ID ) ?: 'switched off' ); }, s2s_people() ) );
-	foreach ( array( 'clients', 'log', 'tasks', 'comments', 'inquiries', 'access', 'history', 'audit', 'days', 'money' ) as $t ) { $out[ $t ] = $wpdb->get_results( 'SELECT * FROM ' . s2s_t( $t ) ); }
+	foreach ( array( 'clients', 'log', 'tasks', 'comments', 'inquiries', 'access', 'history', 'audit', 'days', 'money', 'invoices' ) as $t ) { $out[ $t ] = $wpdb->get_results( 'SELECT * FROM ' . s2s_t( $t ) ); }
 	$out['files'] = $wpdb->get_results( 'SELECT id, client_id, name, label, private, bytes, hash, user_id, created_at FROM ' . s2s_t( 'files' ) );
 	$out['signs'] = $wpdb->get_results( 'SELECT id, file_id, name, email, status, hash, ours, user_id, created_at, opened_at, signed_at, signed_name, ip, agent FROM ' . s2s_t( 'signs' ) );
 	$out['receipts'] = $wpdb->get_results( 'SELECT id, money_id, name, bytes, user_id, created_at FROM ' . s2s_t( 'receipts' ) );

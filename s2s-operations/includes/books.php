@@ -62,7 +62,7 @@ function s2s_api_books( $q ) {
 	foreach ( (array) ( $done[ $y ] ?? array() ) as $k => $d ) { $tick[ $k ] = array( 'who' => s2s_name( $d['by'] ), 'at' => $d['at'] ); }
 	$span = $wpdb->get_row( 'SELECT MIN(day) a, MAX(day) b FROM ' . s2s_t( 'money' ) );
 	$now  = s2s_books_now( $set['start'] );
-	return array( 'set' => $set, 'year' => $y, 'from' => $from, 'to' => $to, 'rows' => $rows, 'done' => (object) $tick, 'years' => range( max( $now, $y, (int) substr( (string) $span->b, 0, 4 ) ) + 1, min( $now - 1, $y, $span->a ? (int) substr( $span->a, 0, 4 ) : $now ) ), 'lists' => array( 'expense' => S2S_SPEND, 'income' => S2S_EARN, 'pay' => S2S_PAY, 'worker' => S2S_WORKER, 'cur' => S2S_CUR, 'paid' => S2S_PAID ) );
+	return array( 'inv' => s2s_invoices(), 'bill' => s2s_invoice_set(), 'set' => $set, 'year' => $y, 'from' => $from, 'to' => $to, 'rows' => $rows, 'done' => (object) $tick, 'years' => range( max( $now, $y, (int) substr( (string) $span->b, 0, 4 ) ) + 1, min( $now - 1, $y, $span->a ? (int) substr( $span->a, 0, 4 ) : $now ) ), 'lists' => array( 'expense' => S2S_SPEND, 'income' => S2S_EARN, 'pay' => S2S_PAY, 'worker' => S2S_WORKER, 'cur' => S2S_CUR, 'paid' => S2S_PAID, 'tax' => array_keys( S2S_TAXES ), 'how' => S2S_HOW ) );
 }
 
 /** "1,200.50" to cents. False when it is not an amount. */
@@ -148,6 +148,7 @@ function s2s_api_book_delete( $q ) {
 	s2s_book_history( $r, 'Deleted', s2s_book_line( $r ) . ( $r->notes ? "\n" . $r->notes : '' ) );
 	$wpdb->delete( s2s_t( 'receipts' ), array( 'money_id' => $r->id ) );
 	$wpdb->delete( s2s_t( 'money' ), array( 'id' => $r->id ) );
+	s2s_invoice_unpay( $r->id );
 	return array( 'ok' => true );
 }
 

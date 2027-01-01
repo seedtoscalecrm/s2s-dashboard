@@ -196,6 +196,8 @@ const F = {
 const COL = { client:'clients', log:'log', task:'tasks', person:'people', inquiry:'inquiries' };
 function show(d) {
   if (d.type === 'money') { dlg = d; return showMoney(d); }
+  if (d.type === 'invoice') { dlg = d; return showInvoice(d); }
+  if (d.type === 'pay') { dlg = d; return showPay(d); }
   if (d.type === 'file') { dlg = d; return showFile(d); }
   if (d.type === 'sign') { dlg = d; return showSign(d); }
   if (d.type === 'me') { dlg = d; return showMe(); }
@@ -245,6 +247,8 @@ const oops = e => { if ($('err')) { $('err').textContent = e.message; $('err').c
 
 async function save(b) {
   if (dlg.type === 'money') return saveMoney(b);
+  if (dlg.type === 'invoice') return saveInvoice(b);
+  if (dlg.type === 'pay') return savePay(b);
   if (dlg.type === 'file') return saveFile(b);
   if (dlg.type === 'sign') return sendSign(b);
   const d = dlg, v = {}, old = d.id && d.type !== 'team' ? D[COL[d.type]].find(x => x.id === d.id) : null;
@@ -329,14 +333,14 @@ const lib = () => window.PDFLib ? Promise.resolve() : new Promise((ok, no) => { 
 /* ---- accounts: owner and admins ---- */
 let K = null;
 let FX = null;
-const Bk = { tab:'overview', year:0, q:'', cat:'', a:'1000', f:'USD', t:'CAD' }, KN = { expense:'Expense', income:'Income', pay:'Salary or contractor' };
+const Bk = { tab:'overview', year:0, q:'', cat:'', show:'CAD' }, KN = { expense:'Expense', income:'Income', pay:'Salary or contractor' };
 const NOTX = { expense:['Payroll deductions sent to the CRA','Income tax or GST paid to the CRA'], income:['Owner put money in (not income)'] };
 const cents = v => Math.round(Number(String(v || 0).replace(/[, $]/g, '')) * 100) || 0;
 const money = (c, cur = 'CAD') => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toLocaleString('en-CA', { minimumFractionDigits:2, maximumFractionDigits:2 }) + (cur === 'CAD' ? '' : ' ' + cur);
 const foreign = (c, cur) => cur === 'CAD' ? money(c) : (c / 100).toLocaleString('en-CA', { minimumFractionDigits:2, maximumFractionDigits:2 }) + ' ' + cur;
 const curName = c => { try { return new Intl.DisplayNames('en-CA', { type:'currency' }).of(c); } catch (e) { return c; } };
 const curOpts = L => L.map(c => [c, c + ', ' + curName(c)]);
-const pair = (x, c) => !x[1] ? '<span class="mut">0</span>' : c === 'CAD' ? `<b>${money(x[1])}</b>` : `<b>${foreign(x[0], c).replace(' ' + c, '')}</b><span class="small mut">${money(x[1])} CAD</span>`;
+const pair = (x, c) => !x[1] ? '<span class="mut">0</span>' : c === 'CAD' ? `<b>${money(x[0])}</b>${Bk.show === 'CAD' ? '' : `<span class="small mut">${M(x[1])}</span>`}` : `<b>${foreign(x[0], c).replace(' ' + c, '')}</b>${Bk.show === c ? '' : `<span class="small mut">${M(x[1])}${Bk.show === 'CAD' ? ' CAD' : ''}</span>`}`;
 /** What came in and went out in each currency. The Canadian figures add up to the boxes at the top of the Overview. */
 function byCurrency(T) {
   const o = {}, at = c => o[c] ||= { in:[0, 0], out:[0, 0] }, raw = (r, f) => f({ ...r, rate:1 });
@@ -348,19 +352,15 @@ function byCurrency(T) {
 }
 function curCard(T) {
   const C = byCurrency(T);
-  return `<div class="card"><h2>Money by currency</h2><p class="small mut">Each entry is turned into Canadian dollars at the rate from its own day.</p>${C.all.length ? `<table class="cur"><thead><tr><th scope="col">Currency</th><th scope="col">Earned</th><th scope="col">Spent</th></tr></thead><tbody>${C.all.map(([c, x]) => `<tr><th scope="row">${c}<span class="small mut">${esc(curName(c))}${x.in[1] > 0 && C.in ? `<br>${Math.round(x.in[1] / C.in * 100) || 'Under 1'}% of earnings` : ''}</span></th><td>${pair(x.in, c)}</td><td>${pair(x.out, c)}</td></tr>`).join('')}</tbody><tfoot><tr><th scope="row">All in CAD</th><td><b>${money(C.in)}</b></td><td><b>${money(C.out)}</b></td></tr></tfoot></table><p class="small mut">Spent includes salaries and contractors.</p>` : '<p class="empty">Add income in any currency to see it here.</p>'}</div>`;
+  return `<div class="card"><h2>Money by currency</h2><p class="small mut">What came in and went out in each currency, and what it is worth in ${Bk.show === 'CAD' ? 'Canadian dollars. Each payment uses the rate from its own day' : Bk.show}.</p>${C.all.length ? `<table class="cur"><thead><tr><th scope="col">Currency</th><th scope="col">Earned</th><th scope="col">Spent</th></tr></thead><tbody>${C.all.map(([c, x]) => `<tr><th scope="row">${c}<span class="small mut">${esc(curName(c))}${x.in[1] > 0 && C.in ? `<br>${Math.round(x.in[1] / C.in * 100) || 'Under 1'}% of earnings` : ''}</span></th><td>${pair(x.in, c)}</td><td>${pair(x.out, c)}</td></tr>`).join('')}</tbody><tfoot><tr><th scope="row">All in ${Bk.show}</th><td><b>${M(C.in)}</b></td><td><b>${M(C.out)}</b></td></tr></tfoot></table><p class="small mut">Spent includes salaries and contractors.</p>` : '<p class="empty">Add income in any currency to see it here.</p>'}</div>`;
 }
-const convCard = () => `<div class="card"><h2>Currency converter</h2><div class="cv"><label>Amount<input id="cva" type="text" inputmode="decimal" value="${esc(Bk.a)}"></label><label>From<select id="cvf">${opts(curOpts(K.lists.cur), Bk.f)}</select></label><button data-do="cvswap">Swap</button><label>To<select id="cvt">${opts(curOpts(K.lists.cur), Bk.t)}</select></label></div><p id="cvr" class="cvr" role="status"></p><p class="small mut" id="cvn"></p></div>`;
-async function convert() {
-  if (!$('cvr')) return;
-  if (!FX) { $('cvr').textContent = 'Getting today\u2019s rates\u2026'; try { FX = (await api('fx')).rates; FX.CAD = { rate:1, day:'', by:'' }; } catch (e) { if ($('cvr')) $('cvr').textContent = e.message; return; } if (!$('cvr')) return; }
-  const a = Number(String(Bk.a).replace(/[, $]/g, '')), f = FX[Bk.f], t = FX[Bk.t], miss = !f ? Bk.f : !t ? Bk.t : '', n = (v, d) => v.toLocaleString('en-CA', { minimumFractionDigits:2, maximumFractionDigits:d });
-  if (miss) { $('cvr').textContent = 'No rate for ' + miss + ' right now.'; $('cvn').textContent = ''; return; }
-  if (!(a >= 0) || String(Bk.a).trim() === '') { $('cvr').textContent = 'Type an amount.'; $('cvn').textContent = ''; return; }
-  const one = f.rate / t.rate, v = a * one, src = [f, t].filter(x => x.by);
-  $('cvr').innerHTML = `<b>${n(v, v && v < 1 ? 6 : 2)} ${Bk.t}</b>`;
-  $('cvn').innerHTML = `1 ${Bk.f} = ${n(one, one < 1 ? 6 : 4)} ${Bk.t}. ${[...new Set(src.map(x => `${x.by}, ${nice(day(x.day))}`))].join('. ')}${src.length ? '. ' : ''}<a href="https://www.xe.com/currencyconverter/convert/?Amount=${a}&amp;From=${Bk.f}&amp;To=${Bk.t}" target="_blank" rel="noopener noreferrer">Compare on XE</a>`;
+/* The overview can show the same money in another currency. Records and taxes always stay in Canadian dollars. */
+let M = c => money(c);
+function inMoney() {
+  const c = Bk.show, f = c !== 'CAD' && FX?.[c]; if (!f) { Bk.show = 'CAD'; M = x => money(x); return K.rows; }
+  M = x => foreign(x, c); return K.rows.map(r => ({ ...r, rate:r.currency === c ? 1 : r.rate / f.rate }));
 }
+const showBox = () => { const f = Bk.show !== 'CAD' && FX?.[Bk.show]; return `<div class="hd shw"><p class="small mut">${f ? `The same money, shown in ${Bk.show} at ${nice(day(f.day))} rates. Records and taxes stay in Canadian dollars.` : 'Everything earned and spent, turned into Canadian dollars.'}</p><label>Show in<select id="bshow">${opts(curOpts(K.lists.cur), Bk.show)}</select></label></div>`; };
 const cad = (r, k = 'amount') => Math.round(r[k] * r.rate);
 const isPay = r => r.kind === 'pay' && r.category !== 'Dividend to owner', meal = r => r.category === 'Meals and entertainment', gear = r => r.category === 'Equipment and computers';
 /** What an entry counts for before tax. An estimate: the accountant has the last word. */
@@ -370,8 +370,8 @@ function counts(r, gst) {
   if (r.kind === 'pay') return isPay(r) ? cad(r) + cad(r, 'ecpp') - g : 0;
   return NOTX.expense.includes(r.category) || gear(r) ? 0 : Math.round((cad(r) - g) * r.use_pct / 100 * (meal(r) ? .5 : 1));
 }
-function totals() {
-  const gst = K.set.gst === 'yes', y = K.rows.filter(r => r.day >= K.from && r.day <= K.to), of = k => y.filter(r => r.kind === k), add = (a, f) => a.reduce((n, r) => n + f(r), 0);
+function totals(rows = K.rows) {
+  const gst = K.set.gst === 'yes', y = rows.filter(r => r.day >= K.from && r.day <= K.to), of = k => y.filter(r => r.kind === k), add = (a, f) => a.reduce((n, r) => n + f(r), 0);
   const ex = of('expense'), inc = of('income'), pay = of('pay'), real = ex.filter(r => !NOTX.expense.includes(r.category));
   const o = { gst, y, ex, inc, pay, real };
   o.income = add(inc, r => counts(r, gst)); o.meals = add(ex.filter(meal), r => counts(r, gst)); o.full = add(ex, r => counts(r, gst)) - o.meals; o.people = add(pay, r => counts(r, gst));
@@ -386,8 +386,8 @@ async function loadBooks(y) {
   if (y) Bk.year = y;
   try { K = await api('books' + (Bk.year ? '?year=' + Bk.year : '')); Bk.year = K.year; drawBooks(); } catch (e) { say(e.message); }
 }
-const bar = (l, v, top, extra = '') => `<div class="br"><span>${esc(l)}</span><b>${money(v)}</b><u><i data-w="${Math.max(1, Math.round(v / top * 100))}"></i></u>${extra}</div>`;
-const moneyRow = r => `<div class="row"><div><p><b>${esc(r.party)}</b> <span class="pill">${esc(r.category)}</span>${r.status === 'Paid' ? '' : ` <span class="pill hold">${r.kind === 'income' && r.status === 'Not paid yet' ? 'Not received yet' : r.status}</span>`}</p><p class="small mut">${nice(day(r.day))}${r.kind === 'pay' ? ', ' + esc(r.worker) : ''}${r.client_id && client(r.client_id) ? ', for ' + esc(client(r.client_id).name) : ''}${r.use_pct < 100 ? ', ' + r.use_pct + '% business' : ''}, added by ${esc(r.who)}</p>${r.notes ? `<p class="small pre">${esc(r.notes)}</p>` : ''}${r.files.map(f => `<button class="txt small" data-do="receipt" data-id="${f.id}">${esc(f.name)}</button> `).join('')}${r.kind === 'expense' && !r.files.length && !NOTX.expense.includes(r.category) ? '<p class="small bad">No receipt yet</p>' : ''}</div><div class="amt"><b>${money(cad(r))}</b>${r.currency === 'CAD' ? '' : `<span class="small mut">${foreign(r.amount, r.currency)}</span>`}${r.kind === 'pay' && r.cpp + r.ei + r.tax ? `<span class="small mut">${foreign(r.amount - r.cpp - r.ei - r.tax, r.currency)} to them</span>` : ''}<span><button class="txt small" data-book="${r.id}">Edit</button> <button class="txt small" data-again="${r.id}">Repeat</button></span></div></div>`;
+const bar = (l, v, top, extra = '', f = money) => `<div class="br"><span>${esc(l)}</span><b>${f(v)}</b><u><i data-w="${Math.max(1, Math.round(v / top * 100))}"></i></u>${extra}</div>`;
+const moneyRow = r => `<div class="row"><div><p><b>${esc(r.party)}</b> <span class="pill">${esc(r.category)}</span>${r.status === 'Paid' ? '' : ` <span class="pill hold">${r.kind === 'income' && r.status === 'Not paid yet' ? 'Not received yet' : r.status}</span>`}</p><p class="small mut">${nice(day(r.day))}${r.kind === 'pay' ? ', ' + esc(r.worker) : ''}${r.client_id && client(r.client_id) && client(r.client_id).name !== r.party ? ', for ' + esc(client(r.client_id).name) : ''}${r.use_pct < 100 ? ', ' + r.use_pct + '% business' : ''}, added by ${esc(r.who)}</p>${r.notes ? `<p class="small pre">${esc(r.notes)}</p>` : ''}${r.files.map(f => `<button class="txt small" data-do="receipt" data-id="${f.id}">${esc(f.name)}</button> `).join('')}${r.kind === 'expense' && !r.files.length && !NOTX.expense.includes(r.category) ? '<p class="small bad">No receipt yet</p>' : ''}</div><div class="amt"><b>${money(cad(r))}</b>${r.currency === 'CAD' ? '' : `<span class="small mut">${foreign(r.amount, r.currency)}</span>`}${r.kind === 'pay' && r.cpp + r.ei + r.tax ? `<span class="small mut">${foreign(r.amount - r.cpp - r.ei - r.tax, r.currency)} to them</span>` : ''}<span><button class="txt small" data-book="${r.id}">Edit</button> <button class="txt small" data-again="${r.id}">Repeat</button></span></div></div>`;
 const ends = (y, m, n) => { const d = new Date(y, m + n, 0); while (d.getDay() % 6 === 0) d.setDate(d.getDate() + 1); return nice(d); };
 function taxList(T) {
   const e = day(K.to), y = e.getFullYear(), m = e.getMonth() + 1, cy = K.year, L = [
@@ -409,16 +409,18 @@ function taxList(T) {
 }
 function drawBooks() {
   if (!K) return;
-  const T = totals(), L = K.lists, tab = Bk.tab;
-  put('btabs', [['overview','Overview'],['expense','Expenses'],['income','Income'],['pay','Salaries'],['tax','Taxes']].map(([k, n]) => `<button data-tab="${k}"${tab === k ? ' aria-current="page"' : ''}>${n}</button>`).join(''));
+  const tab = Bk.tab, T = totals(tab === 'overview' ? inMoney() : K.rows), L = K.lists;
+  put('btabs', [['overview','Overview'],['expense','Expenses'],['invoices','Invoices'],['income','Income'],['pay','Salaries'],['tax','Taxes']].map(([k, n]) => `<button data-tab="${k}"${tab === k ? ' aria-current="page"' : ''}>${n}</button>`).join(''));
   sel('byear', opts(K.years.map(y => [y, K.set.start === 1 ? y : 'Year ending ' + y]), K.year));
   const ask = K.set.gst ? '' : `<div class="card"><h3>Two quick settings first</h3><p class="small mut">They change how the totals are worked out.</p>${setForm()}</div>`;
   let h = '';
   if (tab === 'overview') {
     const cat = {}; T.real.forEach(r => cat[r.category] = (cat[r.category] || 0) + cad(r)); const cs = Object.entries(cat).sort((a, b) => b[1] - a[1]);
     const ms = [...Array(12)].map((_, i) => { const a = day(K.from), d = new Date(a.getFullYear(), a.getMonth() + i, 1), k = iso(d).slice(0, 7), f = (t, g) => T.y.filter(r => r.day.slice(0, 7) === k && g(r)).reduce((n, r) => n + t(r), 0); return [d, f(r => cad(r) - (T.gst ? cad(r, 'gst') : 0), r => r.kind === 'income' && !NOTX.income.includes(r.category)), f(r => cad(r) + cad(r, 'ecpp'), r => r.kind === 'pay' && isPay(r) || r.kind === 'expense' && !NOTX.expense.includes(r.category))]; }), top = Math.max(1, ...ms.flatMap(m => [m[1], m[2]]));
-    const todo = [T.noRec.length && `<div class="row"><p><b>${pl(T.noRec.length, 'expense has', 'expenses have')} no receipt.</b> Without one, the CRA can refuse the claim.</p><div class="act"><button data-tab="expense" data-need="1">Show them</button></div></div>`, T.back.length && `<div class="row"><p><b>${money(T.back.reduce((n, r) => n + cad(r), 0))} to pay back</b> to people who used their own money. The notes should say who.</p></div>`, T.owe.length && `<div class="row"><p><b>${money(T.owe.reduce((n, r) => n + cad(r), 0))} still to pay</b> across ${pl(T.owe.length, 'bill')}.</p></div>`, T.due.length && `<div class="row"><p><b>${money(T.due.reduce((n, r) => n + cad(r), 0))} still owed to S2S</b> across ${pl(T.due.length, 'payment')}.</p></div>`, T.held > 0 && `<div class="row"><p><b>${money(T.held)} in payroll deductions</b> not marked as sent to the CRA yet.</p></div>`].filter(Boolean).join('');
-    h = `<div class="tiles">${[['Income', T.income, T.gst ? 'Without GST or HST' : ''],['Expenses', T.spent, 'Everything spent'],['Salaries and contractors', T.people, 'With the employer share of CPP and EI'],['Profit before tax', T.profit, 'An estimate. See Taxes.']].map(x => `<div><span>${x[0]}</span><b>${money(x[1])}</b><small>${x[2]}</small></div>`).join('')}</div>${ask}${curCard(T)}${convCard()}<div class="two"><div><h2>Month by month</h2><p class="small mut key"><i></i> Money in <i class="o"></i> Money out</p><div class="mo">${ms.map(m => { const n = m[0].toLocaleDateString('en-CA', { month:'short' }); return `<div role="img" aria-label="${n}: in ${money(m[1])}, out ${money(m[2])}" title="${n}: in ${money(m[1])}, out ${money(m[2])}"><span><i data-h="${m[1] / top * 100}"></i><i class="o" data-h="${m[2] / top * 100}"></i></span>${n}</div>`; }).join('')}</div></div><div><h2>To sort out</h2><div class="list">${todo || '<p class="empty">Nothing to chase right now.</p>'}</div></div></div><div class="card"><h2>Where the money goes</h2>${cs.length ? cs.slice(0, 10).map(c => bar(c[0], c[1], cs[0][1])).join('') : '<p class="empty">Add your first expense to see this.</p>'}</div>`;
+    const todo = [...owedInvoices(), T.noRec.length && `<div class="row"><p><b>${pl(T.noRec.length, 'expense has', 'expenses have')} no receipt.</b> Without one, the CRA can refuse the claim.</p><div class="act"><button data-tab="expense" data-need="1">Show them</button></div></div>`, T.back.length && `<div class="row"><p><b>${M(T.back.reduce((n, r) => n + cad(r), 0))} to pay back</b> to people who used their own money. The notes should say who.</p></div>`, T.owe.length && `<div class="row"><p><b>${M(T.owe.reduce((n, r) => n + cad(r), 0))} still to pay</b> across ${pl(T.owe.length, 'bill')}.</p></div>`, T.due.length && `<div class="row"><p><b>${M(T.due.reduce((n, r) => n + cad(r), 0))} still owed to S2S</b> across ${pl(T.due.length, 'payment')}.</p></div>`, T.held > 0 && `<div class="row"><p><b>${M(T.held)} in payroll deductions</b> not marked as sent to the CRA yet.</p></div>`].filter(Boolean).join('');
+    h = showBox() + `<div class="tiles">${[['Income', T.income, T.gst ? 'Without GST or HST' : ''],['Expenses', T.spent, 'Everything spent'],['Salaries and contractors', T.people, 'With the employer share of CPP and EI'],['Profit before tax', T.profit, 'An estimate. See Taxes.']].map(x => `<div><span>${x[0]}</span><b>${M(x[1])}</b><small>${x[2]}</small></div>`).join('')}</div>${ask}${curCard(T)}<div class="two"><div><h2>Month by month</h2><p class="small mut key"><i></i> Money in <i class="o"></i> Money out</p><div class="mo">${ms.map(m => { const n = m[0].toLocaleDateString('en-CA', { month:'short' }); return `<div role="img" aria-label="${n}: in ${M(m[1])}, out ${M(m[2])}" title="${n}: in ${M(m[1])}, out ${M(m[2])}"><span><i data-h="${m[1] / top * 100}"></i><i class="o" data-h="${m[2] / top * 100}"></i></span>${n}</div>`; }).join('')}</div></div><div><h2>To sort out</h2><div class="list">${todo || '<p class="empty">Nothing to chase right now.</p>'}</div></div></div><div class="card"><h2>Where the money goes</h2>${cs.length ? cs.slice(0, 10).map(c => bar(c[0], c[1], cs[0][1], '', M)).join('') : '<p class="empty">Add your first expense to see this.</p>'}</div>`;
+  } else if (tab === 'invoices') {
+    h = drawInvoices();
   } else if (tab === 'tax') {
     const used = new Set(T.ex.map(r => r.category)), miss = [['Home office','a share of rent, power, heat and internet if you work from home'],['Phone and internet','the work share of your phone plan'],['Software and subscriptions','Canva, Mailchimp, Claude, hosting, scheduling tools'],['Bank and payment fees','monthly fees, PayPal, Stripe and currency fees'],['Training and courses','courses and certificates for the work you do'],['Accounting and legal','your accountant, incorporation and contract fees'],['Meals and entertainment','client meals. Usually half counts'],['Vehicle','client visits, with a mileage log'],['Office rent and mailbox','rent for a desk or a business mailbox'],['Insurance','business insurance'],['Memberships and licences','marketing associations, the annual corporate filing'],['Equipment and computers','laptops, phones, cameras']].filter(x => !used.has(x[0]));
     const ppl = {}; K.rows.filter(r => r.kind === 'pay' && r.day.slice(0, 4) === String(K.year)).forEach(r => { const k = r.party.trim().toLowerCase() + '|' + r.worker; const o = ppl[k] ||= { n:r.party, w:r.worker, t:0, d:0, v:0 }; if (r.category === 'Dividend to owner') o.v += cad(r); else { o.t += cad(r) - cad(r, 'gst'); o.d += cad(r, 'cpp') + cad(r, 'ei') + cad(r, 'tax'); } });
@@ -436,31 +438,91 @@ function drawBooks() {
   const foc = document.activeElement?.id === 'bq' ? $('bq').selectionStart : -1;
   put('bbody', h);
   $('bbody').querySelectorAll('[data-h]').forEach(n => n.style.setProperty('--h', n.dataset.h + '%')); $('bbody').querySelectorAll('[data-w]').forEach(n => n.style.setProperty('--w', n.dataset.w + '%'));
-  convert();
   if (foc >= 0 && $('bq')) { $('bq').focus(); $('bq').setSelectionRange(foc, foc); }
 }
 const setForm = () => `<div class="f"><label>Is S2S registered for GST?<select id="sgst">${opts([['yes','Yes'],['no','No']], K.set.gst, 'Choose')}</select></label><label>Tax year starts in<select id="sstart">${opts([...Array(12)].map((_, i) => [i + 1, new Date(2026, i, 1).toLocaleDateString('en-CA', { month:'long' })]), K.set.start)}</select></label></div><p class="small mut">Most companies start in January. Your last T2 return shows yours.</p><div class="foot"><button data-do="bset">Save settings</button></div>`;
-function showMoney(d) {
-  const old = d.id ? K.rows.find(r => r.id === d.id) : null, v = { day:iso(), currency:'CAD', rate:1, status:'Paid', use_pct:100, worker:'Employee', category:'', files:[], ...(d.pre || {}), ...(old || {}) }, k = v.kind, L = K.lists, m = x => x ? (x / 100).toFixed(2) : '';
-  d.kind = k;
-  const inp = (i, l, x, t = 'text', e = '') => `<label>${l}<input id="m-${i}" type="${t}" value="${esc(x)}" ${e}></label>`, num = (i, l) => inp(i, l, m(v[i]), 'text', 'inputmode="decimal" placeholder="0.00"'), names = [...new Set([...(k === 'pay' ? D.people.map(p => p.name) : k === 'income' ? D.clients.map(c => c.name) : []), ...K.rows.filter(r => r.kind === k).map(r => r.party)])];
-  $('dt').textContent = (old ? 'Edit ' : 'Add ') + { expense:'expense', income:'income', pay:'salary or contractor payment' }[k];
-  $('body').innerHTML = `<form class="f" novalidate>${inp('party', { expense:'Who you paid', income:'Who paid you', pay:'Who was paid' }[k], v.party || '', 'text', 'list="m-names" autocomplete="off"')}<datalist id="m-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>${inp('day', 'Date', v.day, 'date')}<label>Type<select id="m-category">${opts(L[k], v.category, 'Choose')}</select></label>${k === 'pay' ? `<label>They are<select id="m-worker">${opts(L.worker, v.worker)}</select></label>` : `<label>Client, if it was for one<select id="m-client_id">${opts(D.clients.map(c => [c.id, c.name]), v.client_id, 'None')}</select></label>`}${num('amount', k === 'pay' ? 'Pay before deductions' : 'Total, with tax')}<label>Currency<select id="m-currency">${opts(curOpts(L.cur), v.currency)}</select></label><label class="full" id="w-rate">What 1 unit was worth in Canadian dollars that day<input id="m-rate" type="text" inputmode="decimal" value="${old && v.currency !== 'CAD' ? v.rate : ''}"><span class="small mut" id="m-fx" role="status"></span></label><div class="full f sub" id="w-gst">${num('gst', 'GST or HST inside that total')}</div>${k === 'pay' ? `<div class="full f sub" id="w-emp">${num('cpp', 'CPP taken off')}${num('ei', 'EI taken off')}${num('tax', 'Income tax taken off')}${num('ecpp', 'CPP and EI S2S pays on top')}</div>` : ''}<label>Status<select id="m-status">${opts(k === 'income' ? [['Paid','Received'],['Not paid yet','Not received yet']] : [['Paid','Paid by S2S'],['Not paid yet','Not paid yet'],['Pay someone back','Paid personally, S2S owes them']], v.status)}</select></label>${k === 'expense' ? inp('use_pct', 'How much was for work, in %', v.use_pct, 'number', 'min="1" max="100"') : ''}<label class="full">Notes<textarea id="m-notes">${esc(v.notes || '')}</textarea></label><div class="full"><b class="small">${k === 'pay' ? 'Pay stub or invoice' : k === 'income' ? 'Invoice' : 'Receipt'}</b>${v.files.map(f => `<p class="small">${esc(f.name)} <button type="button" class="txt small" data-do="receipt" data-id="${f.id}">Open</button> <button type="button" class="txt small bad" data-do="delreceipt" data-id="${f.id}">Remove</button></p>`).join('')}<div class="pf"><input type="file" id="m-file" accept="image/*,application/pdf" aria-label="Attach a photo or PDF"></div><p class="small mut">A photo or a PDF under 3 MB.</p></div></form><p class="small mut">Never type a social insurance, bank or card number here.</p><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">Save</button>${old && isOwner() ? '<button class="txt bad" id="del">Delete</button>' : ''}</div>`;
-  const fit = () => { const w = $('m-worker')?.value; $('w-rate').hidden = $('m-currency').value === 'CAD'; $('w-gst').hidden = k === 'pay' && w !== 'Contractor in Canada'; if ($('w-emp')) $('w-emp').hidden = !['Employee','Owner'].includes(w); };
-  let own = !!old, note = own ? 'Saved with this entry.' : '', turn = 0;
-  const worth = () => { const r = Number($('m-rate').value), a = cents($('m-amount').value), c = $('m-currency').value; if (c !== 'CAD') $('m-fx').textContent = [r > 0 && a ? `${foreign(a, c)} = ${money(Math.round(a * r))} CAD.` : '', note].filter(Boolean).join(' '); };
+/** Fills in the day's exchange rate and shows what the amount is in Canadian dollars. */
+function rateBox(d, own, cur, amount) {
+  let note = own ? 'Saved with this entry.' : '', turn = 0;
+  const worth = () => { const r = Number($('m-rate').value), a = amount(), c = cur(); if (c !== 'CAD') $('m-fx').textContent = [r > 0 && a ? `${foreign(a, c)} = ${money(Math.round(a * r))} CAD.` : '', note].filter(Boolean).join(' '); };
   const look = async () => {
-    const c = $('m-currency').value, x = $('m-day').value, me = ++turn; if (c === 'CAD' || !x) return;
-    own = false; $('m-rate').value = ''; note = 'Looking up the rate\u2026'; worth();
+    const c = cur(), x = $('m-day').value, me = ++turn; if (c === 'CAD' || !x) return;
+    own = false; $('m-rate').value = ''; note = 'Looking up the rate…'; worth();
     let r, e; try { r = await api('fx?cur=' + c + '&day=' + x); } catch (z) { e = z.message; }
     if (me !== turn || !$('m-rate') || dlg !== d) return;
     if (r) { $('m-rate').value = r.rate.toFixed(8).replace(/\.?0+$/, ''); note = `${r.by} rate for ${nice(day(r.day))}. Change it if your bank gave you a different one.`; } else note = e || 'No rate found. Type it yourself.';
     worth();
   };
-  ['m-currency','m-worker'].forEach(i => $(i)?.addEventListener('change', fit)); fit();
-  $('m-currency').addEventListener('change', look); $('m-day').addEventListener('change', () => { if (!own) look(); else if ($('m-currency').value !== 'CAD') { note = 'Check this is still the right rate for the new date.'; worth(); } });
-  $('m-rate').addEventListener('input', () => { turn++; own = true; note = 'Your own rate.'; worth(); }); $('m-amount').addEventListener('input', worth);
-  if (old) worth(); else look();
+  $('m-currency')?.addEventListener('change', look); $('m-day').addEventListener('change', () => { if (!own) look(); else if (cur() !== 'CAD') { note = 'Check this is still the right rate for the new date.'; worth(); } });
+  $('m-rate').addEventListener('input', () => { turn++; own = true; note = 'Your own rate.'; worth(); }); $('m-rate').addEventListener('worth', worth);
+  if (own) worth(); else look();
+}
+
+/* ---- invoices ---- */
+const today = () => iso(), late = v => v.status === 'Unpaid' && v.due < today();
+const tally = a => { const o = {}; a.forEach(v => o[v.currency] = (o[v.currency] || 0) + v.total); return Object.entries(o).map(([c, n]) => c === 'CAD' ? money(n) : foreign(n, c)).join(' and '); };
+function owedInvoices() {
+  const u = K.inv.filter(v => v.status === 'Unpaid'), o = u.filter(late); if (!u.length) return [];
+  return [`<div class="row"><p><b>${tally(u)} waiting</b> on ${pl(u.length, 'unpaid invoice')}.${o.length ? ` <span class="bad">${o.length} overdue.</span>` : ''}</p><div class="act"><button data-tab="invoices">See them</button></div></div>`];
+}
+const mailTo = (v, rec) => 'https://mail.google.com/mail/?' + new URLSearchParams({ authuser:K.bill.email, view:'cm', to:v.bill_email, cc:K.bill.cc, su:`${rec ? 'Receipt for invoice' : 'Invoice'} ${v.no} from ${v.biz.name}`, body:rec ? `Hi,\n\nThank you for your payment of ${foreign(v.total, v.currency).replace('$', '')}${v.currency === 'CAD' ? ' CAD' : ''}. Your receipt for invoice ${v.no} is attached.\n\n${v.biz.name}` : `Hi,\n\nInvoice ${v.no} for ${foreign(v.total, v.currency).replace('$', '')}${v.currency === 'CAD' ? ' CAD' : ''} is attached. It is due on ${day(v.due).toLocaleDateString('en-CA', { month:'long', day:'numeric', year:'numeric' })}, and the payment details are on the invoice.\n\nThank you,\n${v.biz.name}` });
+const invRow = v => `<div class="row"><div><p><b>${esc(v.bill_name)}</b> <span class="pill ${v.status === 'Paid' ? 'active' : late(v) ? 'confirm' : v.status === 'Unpaid' ? 'hold' : ''}">${late(v) ? 'Overdue' : v.status}</span></p><p class="small mut">${v.no}, ${nice(day(v.day))}. ${v.status === 'Paid' ? `Paid ${nice(day(v.paid_day))} by ${esc(v.method)}` : 'Due ' + nice(day(v.due))}</p><div class="foot inv">${v.status === 'Unpaid' ? `<button class="go" data-pay="${v.id}">Mark as paid</button>` : ''}${v.status === 'Paid' ? `<button class="go" data-do="paper" data-id="${v.id}" data-r="1">Download receipt</button>` : ''}<button data-do="paper" data-id="${v.id}">Download invoice</button>${v.bill_email && v.status !== 'Cancelled' ? `<a class="btn" href="${esc(mailTo(v, v.status === 'Paid'))}" target="_blank" rel="noopener noreferrer">Write the email</a>` : ''}${v.status === 'Unpaid' ? `<button class="txt" data-inv="${v.id}">Edit</button>` : ''}<button class="txt" data-copy="${v.id}">Copy</button>${v.status === 'Paid' ? '' : `<button class="txt" data-do="invcancel" data-id="${v.id}" data-on="${v.status === 'Unpaid' ? 1 : ''}">${v.status === 'Unpaid' ? 'Cancel' : 'Reopen'}</button>`}</div></div><div class="amt"><b>${foreign(v.total, v.currency)}</b></div></div>`;
+function drawInvoices() {
+  const q = Bk.q.toLowerCase(), all = K.inv, f = all.filter(v => (!Bk.cat || (Bk.cat === 'Overdue' ? late(v) : v.status === Bk.cat)) && (!q || [v.no, v.bill_name, v.notes, ...v.items.map(i => i.d)].join(' ').toLowerCase().includes(q)));
+  if (!K.bill.name) return isOwner() ? `<div class="card"><h2>Set up your invoices once</h2><p class="small mut">This goes at the top of every invoice.</p>${billForm()}</div>` : '<div class="card"><p class="empty">The owner needs to fill in the invoice details first.</p></div>';
+  return `<div class="card"><div class="hd"><h2>Invoices</h2><button class="go" data-inv="0">New invoice</button></div><p class="mut small">Download it, attach it to the email, then mark it paid when the money arrives. The income is recorded for you and the receipt downloads.</p><div class="bar"><input id="bq" type="search" placeholder="Search" aria-label="Search invoices" value="${esc(Bk.q)}"><select id="bcat" aria-label="Status">${opts(['Unpaid','Overdue','Paid','Cancelled'], Bk.cat, 'All')}</select></div><div class="list">${f.slice(0, 300).map(invRow).join('') || `<p class="empty">${all.length ? 'Nothing matches that.' : 'No invoices yet. Make the first one.'}</p>`}</div></div>${isOwner() ? `<details class="card"><summary>Your details and how clients pay</summary>${billForm()}</details>` : ''}`;
+}
+const billForm = () => { const b = K.bill, i = (k, l, t = 'text', e = '') => `<label>${l}<input id="bi-${k}" type="${t}" value="${esc(b[k])}" ${e}></label>`; return `<div class="f gap2">${i('name', 'Business name')}${i('email', 'Email on the invoice', 'email')}<label class="full">Address<textarea id="bi-address">${esc(b.address)}</textarea></label>${i('gst_no', 'GST/HST number, if registered')}${i('days', 'Days to pay', 'number', 'min="0" max="120"')}${i('cc', 'Always copy this address', 'email')}<label class="full">How clients pay you<textarea id="bi-pay" placeholder="For example: Interac e-Transfer to your accounts email. Naira: your bank, account name and number.">${esc(b.pay)}</textarea><span class="small mut">This prints on every invoice. Check it carefully, because clients send money to what it says.</span></label></div><div class="foot"><button class="go" data-do="bill">Save details</button></div>`; };
+const plus = (d, n) => { const x = day(d); x.setDate(x.getDate() + n); return iso(x); };
+function showInvoice(d) {
+  const src = K.inv.find(v => v.id === (d.id || d.copy)), day0 = iso(), v = src ? { ...src, ...(d.copy ? { day:day0, due:plus(day0, K.bill.days) } : {}) } : { client_id:'', bill_name:'', bill_email:'', bill_address:'', day:day0, due:plus(day0, K.bill.days), currency:'CAD', tax_name:'No tax', notes:'', items:[] };
+  const row = (i = { d:'', q:100, p:0 }) => `<div class="it"><label>What it is for<input class="i-d" type="text" value="${esc(i.d)}"></label><label>Quantity<input class="i-q" type="text" inputmode="decimal" value="${i.q / 100}"></label><label>Price each<input class="i-p" type="text" inputmode="decimal" placeholder="0.00" value="${i.p ? (i.p / 100).toFixed(2) : ''}"></label><button type="button" class="txt bad i-x" aria-label="Remove this line">Remove</button></div>`;
+  $('dt').textContent = d.id ? 'Edit invoice ' + v.no : 'New invoice';
+  $('body').innerHTML = `<form class="f" novalidate><label>Client<select id="i-client">${opts([...D.clients.map(c => [c.id, c.name]), ['-1', 'Someone else']], v.client_id || (v.bill_name ? -1 : ''), 'Choose')}</select></label><label>Name on the invoice<input id="i-name" type="text" value="${esc(v.bill_name)}"></label><label>Client email<input id="i-email" type="email" autocomplete="off" value="${esc(v.bill_email)}"></label><label>Currency<select id="i-cur">${opts(curOpts(K.lists.cur), v.currency)}</select></label><label>Invoice date<input id="i-day" type="date" value="${v.day}"></label><label>Due date<input id="i-due" type="date" value="${v.due}"></label><label class="full">Client address, if they need it<textarea id="i-addr" class="low">${esc(v.bill_address)}</textarea></label><div class="full" id="its">${(v.items.length ? v.items : [undefined]).map(row).join('')}</div><div class="full"><button type="button" id="i-add">Add a line</button></div>${K.set.gst === 'yes' ? `<label>Tax<select id="i-tax">${opts(K.lists.tax, v.tax_name)}</select><span class="small mut">Clients in Alberta pay 5% GST. Clients outside Canada usually pay none. Your accountant can confirm.</span></label>` : ''}<label class="full">Notes, if any<textarea id="i-notes" class="low">${esc(v.notes)}</textarea></label></form><p class="isum" id="isum"></p><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">${d.id ? 'Save' : 'Create and download'}</button></div>`;
+  const sum = () => { let t = 0; document.querySelectorAll('#its .it').forEach(n => t += Math.round(cents(n.querySelector('.i-q').value) * cents(n.querySelector('.i-p').value) / 100)); const x = $('i-tax') ? Math.round(t * (parseInt(($('i-tax').value.match(/\d+/) || [0])[0], 10)) / 100) : 0; $('isum').textContent = `Total: ${foreign(t + x, $('i-cur').value)}`; };
+  $('body').oninput = e => { if (d === dlg && $('isum')) sum(); };
+  $('i-client').addEventListener('change', e => { const c = client(+e.target.value), was = K.inv.find(x => x.client_id === c?.id); $('i-name').value = c ? was?.bill_name || c.name : ''; $('i-email').value = was?.bill_email || c?.email || ''; $('i-addr').value = was?.bill_address || ''; if (was) { $('i-cur').value = was.currency; if ($('i-tax')) $('i-tax').value = was.tax_name; } sum(); });
+  $('i-day').addEventListener('change', e => { if (e.target.value) $('i-due').value = plus(e.target.value, K.bill.days); });
+  $('i-add').addEventListener('click', () => { $('its').insertAdjacentHTML('beforeend', row()); $('its').lastElementChild.querySelector('input').focus(); });
+  $('its').addEventListener('click', e => { if (e.target.closest('.i-x')) { if ($('its').children.length > 1) e.target.closest('.it').remove(); else $('its').innerHTML = row(); sum(); } });
+  sum(); if (!$('dlg').open) $('dlg').showModal();
+}
+async function saveInvoice(b) {
+  const d = dlg, c = +$('i-client').value, label = b.textContent; b.disabled = true; b.textContent = 'Saving…'; $('err').textContent = '';
+  const v = { client_id:c > 0 ? c : 0, bill_name:$('i-name').value, bill_email:$('i-email').value.trim(), bill_address:$('i-addr').value, day:$('i-day').value, due:$('i-due').value, currency:$('i-cur').value, tax_name:$('i-tax')?.value || 'No tax', notes:$('i-notes').value, items:[...document.querySelectorAll('#its .it')].map(n => ({ d:n.querySelector('.i-d').value, q:n.querySelector('.i-q').value, p:n.querySelector('.i-p').value })) };
+  try { const r = await api('invoices' + (d.id ? '/' + d.id : ''), 'POST', v); shut(); Bk.tab = 'invoices'; Bk.q = ''; Bk.cat = ''; await loadBooks(); if (!d.id) { await paper(r.id); say('Invoice made and downloaded. Attach it to the email to your client.'); } else say('Saved.'); } catch (e) { if (dlg === d) { oops(e); b.disabled = false; b.textContent = label; } else say(e.message); }
+}
+function showPay(d) {
+  const v = K.inv.find(x => x.id === d.id); $('dt').textContent = 'Mark ' + v.no + ' as paid';
+  $('body').innerHTML = `<p><b>${esc(v.bill_name)}</b>, ${foreign(v.total, v.currency)}</p><form class="f gap2" novalidate><label>Date the money arrived<input id="m-day" type="date" value="${iso()}"></label><label>How they paid<select id="p-how">${opts(K.lists.how, '', 'Choose')}</select></label><label class="full" id="w-rate"${v.currency === 'CAD' ? ' hidden' : ''}>What 1 ${v.currency} was worth in Canadian dollars that day<input id="m-rate" type="text" inputmode="decimal"><span class="small mut" id="m-fx" role="status"></span></label></form><p class="small mut">This adds the payment to Income and downloads the receipt.</p><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">Paid, make the receipt</button></div>`;
+  rateBox(d, false, () => v.currency, () => v.total); if (!$('dlg').open) $('dlg').showModal();
+}
+async function savePay(b) {
+  const d = dlg, label = b.textContent; b.disabled = true; b.textContent = 'Saving…'; $('err').textContent = '';
+  try {
+    const r = await api('invoices/' + d.id + '/paid', 'POST', { day:$('m-day').value, method:$('p-how').value, rate:$('m-rate').value.trim() }); shut(); await loadBooks();
+    const file = await paper(d.id, true); let kept = true; try { await api('books/' + r.money_id + '/receipt', 'POST', { name:file.name, data:file.data }); await loadBooks(); } catch (e) { kept = false; }
+    say(kept ? 'Paid. The income is recorded and the receipt is downloaded.' : 'Paid and recorded. The receipt is downloaded, but a copy could not be kept with the income.');
+  } catch (e) { if (dlg === d) { oops(e); b.disabled = false; b.textContent = label; } else say(e.message); }
+}
+let LOGO = null;
+async function paper(id, rec) {
+  const v = K.inv.find(x => x.id === id); await lib();
+  if (!LOGO) LOGO = await fetch(cfg.assets + 'logo.png?v=' + cfg.v).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+  const x = await S2S.paper(v, rec, LOGO), name = `${rec ? 'Receipt' : 'Invoice'} ${v.no} ${v.bill_name.replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim()}.pdf`; S2S.give(x, name);
+  let s = ''; for (let i = 0; i < x.length; i += 8192) s += String.fromCharCode(...x.subarray(i, i + 8192)); return { name, data:btoa(s) };
+}
+
+function showMoney(d) {
+  const old = d.id ? K.rows.find(r => r.id === d.id) : null, v = { day:iso(), currency:'CAD', rate:1, status:'Paid', use_pct:100, worker:'Employee', category:'', files:[], ...(d.pre || {}), ...(old || {}) }, k = v.kind, L = K.lists, m = x => x ? (x / 100).toFixed(2) : '';
+  d.kind = k;
+  const inp = (i, l, x, t = 'text', e = '') => `<label>${l}<input id="m-${i}" type="${t}" value="${esc(x)}" ${e}></label>`, num = (i, l) => inp(i, l, m(v[i]), 'text', 'inputmode="decimal" placeholder="0.00"'), names = [...new Set([...(k === 'pay' ? D.people.map(p => p.name) : k === 'income' ? D.clients.map(c => c.name) : []), ...K.rows.filter(r => r.kind === k).map(r => r.party)])];
+  $('dt').textContent = (old ? 'Edit ' : 'Add ') + { expense:'expense', income:'income', pay:'salary or contractor payment' }[k];
+  $('body').innerHTML = `<form class="f" novalidate>${k === 'income' ? `<label>Who paid you<select id="m-client_id">${opts([...D.clients.map(c => [c.id, c.name]), ['-1', 'Someone else']], v.client_id || (v.party ? -1 : ''), 'Choose')}</select></label>` : ''}<label id="w-party">${{ expense:'Who you paid', income:'Their name', pay:'Who was paid' }[k]}<input id="m-party" type="text" value="${esc(v.party || '')}" list="m-names" autocomplete="off"></label><datalist id="m-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>${inp('day', 'Date', v.day, 'date')}<label>Type<select id="m-category">${opts(L[k], v.category, 'Choose')}</select></label>${k === 'pay' ? `<label>They are<select id="m-worker">${opts(L.worker, v.worker)}</select></label>` : k === 'income' ? '' : `<label>Spent on a client's project?<select id="m-client_id">${opts(D.clients.map(c => [c.id, c.name]), v.client_id, 'No')}</select></label>`}${num('amount', k === 'pay' ? 'Pay before deductions' : 'Total, with tax')}<label>Currency<select id="m-currency">${opts(curOpts(L.cur), v.currency)}</select></label><label class="full" id="w-rate">What 1 unit was worth in Canadian dollars that day<input id="m-rate" type="text" inputmode="decimal" value="${old && v.currency !== 'CAD' ? v.rate : ''}"><span class="small mut" id="m-fx" role="status"></span></label><div class="full f sub" id="w-gst">${num('gst', 'GST or HST inside that total')}</div>${k === 'pay' ? `<div class="full f sub" id="w-emp">${num('cpp', 'CPP taken off')}${num('ei', 'EI taken off')}${num('tax', 'Income tax taken off')}${num('ecpp', 'CPP and EI S2S pays on top')}</div>` : ''}<label>Status<select id="m-status">${opts(k === 'income' ? [['Paid','Received'],['Not paid yet','Not received yet']] : [['Paid','Paid by S2S'],['Not paid yet','Not paid yet'],['Pay someone back','Paid personally, S2S owes them']], v.status)}</select></label>${k === 'expense' ? inp('use_pct', 'How much was for work, in %', v.use_pct, 'number', 'min="1" max="100"') : ''}<label class="full">Notes<textarea id="m-notes">${esc(v.notes || '')}</textarea></label><div class="full"><b class="small">${k === 'pay' ? 'Pay stub or invoice' : k === 'income' ? 'Invoice' : 'Receipt'}</b>${v.files.map(f => `<p class="small">${esc(f.name)} <button type="button" class="txt small" data-do="receipt" data-id="${f.id}">Open</button> <button type="button" class="txt small bad" data-do="delreceipt" data-id="${f.id}">Remove</button></p>`).join('')}<div class="pf"><input type="file" id="m-file" accept="image/*,application/pdf" aria-label="Attach a photo or PDF"></div><p class="small mut">A photo or a PDF under 3 MB.</p></div></form><p class="small mut">Never type a social insurance, bank or card number here.</p><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">Save</button>${old && isOwner() ? '<button class="txt bad" id="del">Delete</button>' : ''}</div>`;
+  const fit = () => { const w = $('m-worker')?.value; if (k === 'income') $('w-party').hidden = $('m-client_id').value !== '-1'; $('w-rate').hidden = $('m-currency').value === 'CAD'; $('w-gst').hidden = k === 'pay' && w !== 'Contractor in Canada'; if ($('w-emp')) $('w-emp').hidden = !['Employee','Owner'].includes(w); };
+  ['m-currency','m-worker','m-client_id'].forEach(i => $(i)?.addEventListener('change', fit)); fit();
+  rateBox(d, !!old, () => $('m-currency').value, () => cents($('m-amount').value));
+  $('m-amount').addEventListener('input', () => $('m-rate').dispatchEvent(new Event('worth')));
   if (!$('dlg').open) $('dlg').showModal();
 }
 const rawFile = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = () => no(Error('That file could not be read.')); r.readAsDataURL(f); });
@@ -468,6 +530,7 @@ const snap = f => new Promise((ok, no) => { const i = new Image(), r = new FileR
 async function saveMoney(b) {
   const d = dlg, v = { kind:d.kind }, file = $('m-file').files[0]; b.disabled = true; b.textContent = 'Saving…'; $('err').textContent = '';
   ['party','day','category','worker','client_id','amount','currency','rate','gst','cpp','ei','tax','ecpp','status','use_pct','notes'].forEach(k => { const n = $('m-' + k); if (n) v[k] = n.closest('[hidden]') ? (k === 'rate' ? 1 : 0) : n.value.trim(); });
+  if (d.kind === 'income') { const c = +v.client_id; if (c > 0) v.party = client(c)?.name || ''; else { v.client_id = 0; if (!c) v.party = ''; } }
   try {
     let data; if (file) { if (file.type === 'application/pdf') { if (file.size > 3e6) throw Error('That PDF is over 3 MB. Use a smaller one.'); data = await rawFile(file); } else data = await snap(file); }
     const r = await api('books' + (d.id ? '/' + d.id : ''), 'POST', v); d.id = r.id;
@@ -484,14 +547,16 @@ function csv() {
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !K) return; const s = b.dataset;
   if (s.tab) { Bk.tab = s.tab; Bk.q = ''; Bk.cat = s.need ? '!' : ''; drawBooks(); }
+  else if (s.inv !== undefined) { if (K.bill.name) show({ type:'invoice', id:+s.inv }); else { Bk.tab = 'invoices'; drawBooks(); } }
+  else if (s.copy) show({ type:'invoice', id:0, copy:+s.copy });
+  else if (s.pay) show({ type:'pay', id:+s.pay });
   else if (s.book !== undefined) show({ type:'money', id:+s.book, pre:{ kind:s.k, category:s.c || '' } });
   else if (s.again) { const { id, day:x, files, client_id, ...r } = K.rows.find(r => r.id === +s.again); show({ type:'money', id:0, pre:{ ...r, client_id } }); }
 });
-document.addEventListener('input', e => { if (e.target.id === 'cva') { Bk.a = e.target.value; convert(); } if (e.target.id === 'bq') { Bk.q = e.target.value; drawBooks(); } });
+document.addEventListener('input', e => { if (e.target.id === 'bq') { Bk.q = e.target.value; drawBooks(); } });
 document.addEventListener('change', async e => {
   const n = e.target;
-  if (n.id === 'cvf') { Bk.f = n.value; convert(); }
-  if (n.id === 'cvt') { Bk.t = n.value; convert(); }
+  if (n.id === 'bshow') { const c = n.value; try { if (c !== 'CAD' && !FX) FX = (await api('fx')).rates; if (c !== 'CAD' && !FX[c]) throw Error('No rate for ' + c + ' right now.'); Bk.show = c; } catch (x) { say(x.message); n.value = Bk.show; return; } n.blur(); drawBooks(); }
   if (n.id === 'bcat') { Bk.cat = n.value; drawBooks(); }
   if (n.id === 'byear') { $('byear').blur(); loadBooks(+n.value); }
   if (n.dataset.tax) { try { await api('books-done', 'POST', { year:K.year, key:n.dataset.tax, done:n.checked ? 1 : 0 }); await loadBooks(); } catch (x) { n.checked = !n.checked; say(x.message); } }
@@ -505,7 +570,9 @@ Object.assign(acts, {
   receipt: async id => { const r = await api('receipts/' + id), x = Uint8Array.from(atob(r.data), c => c.charCodeAt(0)); give(new Blob([x], { type:r.name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg' }), r.name); return false; },
   delreceipt: async (id, b) => { if (!sure(b, 'Tap again to remove')) return false; await api('receipts/' + id, 'DELETE'); b.closest('p').remove(); await loadBooks(); return false; },
   csv: () => { csv(); return false; },
-  cvswap: () => { [Bk.f, Bk.t] = [Bk.t, Bk.f]; $('cvf').value = Bk.f; $('cvt').value = Bk.t; convert(); return false; },
+  paper: async (id, b) => { await paper(id, !!b.dataset.r); return false; },
+  invcancel: async (id, b) => { if (b.dataset.on && !sure(b, 'Tap again to cancel it')) return false; await api('invoices/' + id + '/cancel', 'POST', { cancel:b.dataset.on ? 1 : 0 }); await loadBooks(); return false; },
+  bill: async () => { const v = {}; ['name','address','email','gst_no','pay','days','cc'].forEach(k => v[k] = $('bi-' + k).value); await api('invoice-settings', 'POST', v); await loadBooks(); say('Invoice details saved.'); return false; },
   zip: async () => { const r = await fetch(cfg.api + 'receipts-zip' + (cfg.api.includes('?') ? '&' : '?') + 'year=' + K.year, { credentials:'same-origin', headers:{ 'X-WP-Nonce':cfg.nonce } }); if (!r.ok) throw Error((await r.json().catch(() => null))?.message || 'The receipts could not be downloaded.'); give(await r.blob(), 'S2S receipts ' + K.year + '.zip'); return false; },
 });
 
