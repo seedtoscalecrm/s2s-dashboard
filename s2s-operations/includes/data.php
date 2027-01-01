@@ -25,11 +25,11 @@ function s2s_ops_activate() {
 
 /** Uploading a newer version does not run activation, so tables are brought up to date here, once. */
 add_action( 'init', function () {
-	if ( (int) get_option( 's2s_db' ) >= 6 || ! get_option( 's2s_owner' ) ) { return; }
+	if ( (int) get_option( 's2s_db' ) >= 7 || ! get_option( 's2s_owner' ) ) { return; }
 	if ( (int) get_option( 's2s_db_lock' ) && time() - (int) get_option( 's2s_db_lock' ) > 300 ) { delete_option( 's2s_db_lock' ); }
 	if ( ! add_option( 's2s_db_lock', time(), '', false ) ) { return; }
 	s2s_ops_tables();
-	if ( (int) get_option( 's2s_db' ) >= 6 ) { s2s_add_own_brands(); }
+	if ( (int) get_option( 's2s_db' ) >= 7 ) { s2s_add_own_brands(); }
 	delete_option( 's2s_db_lock' );
 }, 0 );
 
@@ -217,6 +217,9 @@ function s2s_ops_tables() {
   paid_day varchar(10) NOT NULL DEFAULT '',
   method varchar(40) NOT NULL DEFAULT '',
   money_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  plan bigint(20) unsigned NOT NULL DEFAULT 0,
+  part int(10) unsigned NOT NULL DEFAULT 0,
+  parts int(10) unsigned NOT NULL DEFAULT 0,
   user_id bigint(20) unsigned NOT NULL DEFAULT 0,
   created_at datetime NOT NULL,
   updated_at datetime NOT NULL,
@@ -260,7 +263,7 @@ function s2s_ops_tables() {
   PRIMARY KEY  (id),
   KEY file_id (file_id)
 ) $c;" );
-	foreach ( array( 'invoices' => 'biz', 'files' => 'data', 'signs' => 'cert', 'money' => 'use_pct', 'receipts' => 'data', 'clients' => 'link', 'tasks' => 'cleared', 'inquiries' => 'cleared', 'history' => 'action', 'days' => 'seconds', 'photos' => 'data' ) as $t => $col ) {
+	foreach ( array( 'invoices' => 'parts', 'files' => 'data', 'signs' => 'cert', 'money' => 'use_pct', 'receipts' => 'data', 'clients' => 'link', 'tasks' => 'cleared', 'inquiries' => 'cleared', 'history' => 'action', 'days' => 'seconds', 'photos' => 'data' ) as $t => $col ) {
 		if ( ! in_array( $col, (array) $wpdb->get_col( 'SHOW COLUMNS FROM ' . s2s_t( $t ) ), true ) ) { return; } // Try again on the next visit.
 	}
 	if ( (int) get_option( 's2s_db' ) < 3 ) { // Anything cleared before history existed is listed without a name.
@@ -268,7 +271,7 @@ function s2s_ops_tables() {
 			foreach ( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( $t ) . ' WHERE cleared = 1' ) as $row ) { s2s_history( $t, $row, 'Cleared', 0, $row->updated_at ); }
 		}
 	}
-	update_option( 's2s_db', 6 );
+	update_option( 's2s_db', 7 );
 }
 
 /** The one owner account. 0 only if that account no longer exists. */
