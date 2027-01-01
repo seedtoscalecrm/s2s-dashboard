@@ -6,7 +6,6 @@ const S2S_SPEND  = array( 'Software and subscriptions', 'Advertising and marketi
 const S2S_EARN   = array( 'Client payment', 'Product sales', 'Grant', 'Interest', 'Other income', 'Owner put money in (not income)' );
 const S2S_PAY    = array( 'Salary', 'Bonus', 'Commission', 'Contractor fee', 'Dividend to owner' );
 const S2S_WORKER = array( 'Employee', 'Contractor in Canada', 'Contractor outside Canada', 'Owner' );
-const S2S_CUR    = array( 'CAD', 'USD', 'GBP', 'EUR', 'NGN' );
 const S2S_PAID   = array( 'Paid', 'Not paid yet', 'Pay someone back' );
 const S2S_TAXKEY = array( 'bank', 'invoices', 'home', 'mileage', 'equipment', 'payroll', 't4', 't4a', 'gst', 't2', 'at1', 'balance', 'accountant', 'keep' );
 
