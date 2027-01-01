@@ -327,8 +327,10 @@ function s2s_people() {
 }
 function s2s_name( $user_id ) {
 	$u = $user_id ? get_userdata( $user_id ) : null;
-	return $u ? $u->display_name : 'Imported record';
+	return $u ? s2s_plain_name( $u->display_name ) : 'Imported record';
 }
+/** WordPress uses the email address as the name when none was given. Show the part before the @ instead. */
+function s2s_plain_name( $n ) { return is_email( $n ) ? ucwords( str_replace( array( '.', '_', '-' ), ' ', strtok( $n, '@' ) ) ) : $n; }
 /** A permanent line for every item cleared, finished, answered, brought back or deleted. Nothing in the dashboard can edit or remove these. */
 function s2s_history( $kind, $row, $action, $user_id = null, $at = null ) {
 	global $wpdb;

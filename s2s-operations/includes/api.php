@@ -79,7 +79,7 @@ function s2s_api_state() {
 	foreach ( s2s_people() as $u ) {
 		$role = s2s_role( $u->ID );
 		$off  = '' === $role;
-		$p    = array( 'id' => $u->ID, 'name' => $u->display_name, 'role' => $off ? ( in_array( 's2s_manager', $u->roles, true ) ? 'manager' : 'staff' ) : s2s_shown_role( $u->ID ), 'off' => $off, 'face' => $shots[ $u->ID ]['face'] ?? '' );
+		$p    = array( 'id' => $u->ID, 'name' => s2s_plain_name( $u->display_name ), 'role' => $off ? ( in_array( 's2s_manager', $u->roles, true ) ? 'manager' : 'staff' ) : s2s_shown_role( $u->ID ), 'off' => $off, 'face' => $shots[ $u->ID ]['face'] ?? '' );
 		if ( $all ) {
 			$p['email']   = $u->user_email;
 			$p['pending'] = 'owner' !== $role && ! get_user_meta( $u->ID, 's2s_joined', true );
