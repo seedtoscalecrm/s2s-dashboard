@@ -101,6 +101,7 @@ function s2s_api_state() {
 		} ) ),
 		'comments' => $num( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( 'comments' ) . $in . ' ORDER BY id DESC LIMIT 3000' ), array( 'id', 'client_id', 'user_id' ) ),
 		'inquiries' => $num( $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . s2s_t( 'inquiries' ) . ' WHERE %d = 1 OR owner_id = %d OR user_id = %d ORDER BY cleared, id DESC LIMIT 1000', $all ? 1 : 0, $me, $me ) ), array( 'id', 'owner_id', 'user_id', 'cleared' ) ),
+		'files'    => s2s_files_state( $me ),
 		'drive'    => (string) get_option( 's2s_drive', '' ),
 		'two_step' => s2s_two_step_on() && class_exists( 'Two_Factor_Core' ),
 	);
@@ -236,10 +237,11 @@ function s2s_api_delete( $q ) {
 	elseif ( 'tasks' === $kind ) { $ok = s2s_can_task( $me, $row ) && ( s2s_sees_all( $me ) || (int) $row->user_id === $me ); }
 	else { $ok = s2s_can_client( $me, $row->client_id ) && ( s2s_sees_all( $me ) || (int) $row->user_id === $me ); }
 	if ( ! $ok ) { return s2s_err( 'Only the person who added this, or the owner, can delete it.', 403 ); }
+	if ( 'clients' === $kind && (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . s2s_t( 'signs' ) . " WHERE client_id = %d AND status = 'Signed'", $row->id ) ) ) { return s2s_err( 'This client has signed documents. Move them to Past instead. To delete them for good, delete the signed files first.' ); }
 	s2s_history( $kind, $row, 'Deleted' );
 	$wpdb->delete( s2s_t( $kind ), array( 'id' => $row->id ) );
 	if ( 'clients' === $kind ) {
-		foreach ( array( 'log', 'tasks', 'comments', 'access' ) as $t ) { $wpdb->delete( s2s_t( $t ), array( 'client_id' => $row->id ) ); }
+		foreach ( array( 'log', 'tasks', 'comments', 'access', 'files', 'signs' ) as $t ) { $wpdb->delete( s2s_t( $t ), array( 'client_id' => $row->id ) ); }
 	}
 	s2s_audit( 'Deleted ' . array( 'clients' => 'client', 'log' => 'entry', 'tasks' => 'task', 'comments' => 'comment', 'inquiries' => 'inquiry from' )[ $kind ] . ': ' . mb_substr( $row->name ?? $row->title ?? $row->body, 0, 120 ) );
 	return array( 'ok' => true );
@@ -448,7 +450,7 @@ function s2s_api_history() {
 	global $wpdb;
 	$me   = get_current_user_id();
 	$mine = s2s_client_ids( $me );
-	$w    = s2s_sees_all( $me ) ? '1 = 1' : $wpdb->prepare( 'user_id = %d', $me ) . ( $mine ? ' OR client_id IN (' . implode( ',', $mine ) . ')' : '' );
+	$w    = s2s_sees_all( $me ) ? '1 = 1' : "kind NOT IN ('money', 'files') AND (" . $wpdb->prepare( 'user_id = %d', $me ) . ( $mine ? ' OR client_id IN (' . implode( ',', $mine ) . ')' : '' ) . ')';
 	$rows = $wpdb->get_results( 'SELECT * FROM ' . s2s_t( 'history' ) . " WHERE $w ORDER BY created_at DESC, id DESC LIMIT 2000" );
 	$off  = array();
 	foreach ( array( 'tasks', 'inquiries' ) as $t ) { $off[ $t ] = array_flip( $wpdb->get_col( 'SELECT id FROM ' . s2s_t( $t ) . ' WHERE cleared = 1' ) ); }
@@ -457,7 +459,7 @@ function s2s_api_history() {
 		$k       = $r->kind . $r->ref_id;
 		$row     = isset( $off[ $r->kind ][ $r->ref_id ] ) && 'Cleared' === $r->action && ! isset( $seen[ $k ] ) ? s2s_row( $r->kind, $r->ref_id ) : null;
 		$r->back = $row && ( 'tasks' === $r->kind ? s2s_can_task( $me, $row ) : s2s_can_inquiry( $me, $row ) );
-		$r->who  = (int) $r->user_id ? s2s_name( $r->user_id ) : 'Not recorded';
+		$r->who  = (int) $r->user_id ? s2s_name( $r->user_id ) : ( 'files' === $r->kind ? 'The client' : 'Not recorded' );
 		foreach ( array( 'id', 'ref_id', 'client_id', 'user_id' ) as $i ) { $r->$i = (int) $r->$i; }
 		$seen[ $k ] = 1;
 	}
@@ -467,7 +469,10 @@ function s2s_api_history() {
 function s2s_api_backup() {
 	global $wpdb;
 	$out = array( 'format' => 's2s-backup-1', 'made' => s2s_now(), 'people' => array_map( function ( $u ) { return array( 'id' => $u->ID, 'name' => $u->display_name, 'email' => $u->user_email, 'role' => s2s_role( $u->ID ) ?: 'switched off' ); }, s2s_people() ) );
-	foreach ( array( 'clients', 'log', 'tasks', 'comments', 'inquiries', 'access', 'history', 'audit', 'days' ) as $t ) { $out[ $t ] = $wpdb->get_results( 'SELECT * FROM ' . s2s_t( $t ) ); }
+	foreach ( array( 'clients', 'log', 'tasks', 'comments', 'inquiries', 'access', 'history', 'audit', 'days', 'money' ) as $t ) { $out[ $t ] = $wpdb->get_results( 'SELECT * FROM ' . s2s_t( $t ) ); }
+	$out['files'] = $wpdb->get_results( 'SELECT id, client_id, name, label, private, bytes, hash, user_id, created_at FROM ' . s2s_t( 'files' ) );
+	$out['signs'] = $wpdb->get_results( 'SELECT id, file_id, name, email, status, hash, ours, user_id, created_at, opened_at, signed_at, signed_name, ip, agent FROM ' . s2s_t( 'signs' ) );
+	$out['receipts'] = $wpdb->get_results( 'SELECT id, money_id, name, bytes, user_id, created_at FROM ' . s2s_t( 'receipts' ) );
 	s2s_audit( 'Downloaded a backup' );
 	return $out;
 }

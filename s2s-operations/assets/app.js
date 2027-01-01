@@ -5,9 +5,9 @@ const $ = i => document.getElementById(i);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const STAGES = [['Active','active'],['Prospect','prospect'],['On hold','hold'],['Past','past'],['To confirm','confirm']];
 const TS = ['To do','Doing','Waiting on client','Done'], CH = ['Email','Call','WhatsApp','Meeting','Social message','Other'];
-const VIEWS = ['today','clients','prospects','replies','tasks','inquiries','history','team','time','security'];
+const VIEWS = ['today','clients','prospects','replies','files','tasks','inquiries','history','team','time','accounts','security'];
 let D = null, sec = null, dlg = null, raw = '';
-const S = { view:'today', q:'', pq:'', stage:'', lead:0, kind:'', client:0, owner:'', area:'', cleared:'', hq:'', ha:'', hw:'' };
+const S = { view:'today', q:'', pq:'', stage:'', lead:0, kind:'', client:0, owner:'', area:'', cleared:'', nq:'', nc:0, ns:'', hq:'', ha:'', hw:'' };
 let H = [];
 const AREAS = ['Client work','Follow-up','Recruitment','Business development','Content','Admin','Other'], SRC = ['Website','Email','Instagram','LinkedIn','WhatsApp','Referral','Call','Other'];
 
@@ -84,7 +84,7 @@ const say = t => { $('note').textContent = t || ''; $('note').hidden = !t; };
 /* ---- drawing ---- */
 function draw() {
   if (!D) return;
-  if (!isOwner() && S.view === 'security' || !boss() && ['team','time'].includes(S.view)) S.view = 'today';
+  if (!isOwner() && S.view === 'security' || !boss() && ['team','time','accounts'].includes(S.view)) S.view = 'today';
   VIEWS.forEach(v => $('v-' + v).hidden = v !== S.view);
   document.querySelectorAll('nav a[href]').forEach(a => a.hash === '#' + S.view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('.own').forEach(n => n.hidden = !isOwner());
@@ -113,6 +113,8 @@ function draw() {
   put('prlist', table(prs.filter(c => !pq || [c.name, c.services, c.contact, c.industry, c.email].join(' ').toLowerCase().includes(pq)).sort((a, b) => a.name.localeCompare(b.name)), true), prs.length ? 'No prospect matches that search.' : 'No prospects here yet.');
   put('rlist', D.log.filter(l => (!+S.client || l.client_id === +S.client) && (!S.kind || (S.kind === 'owed' ? owed(l) : l.kind === S.kind))).slice(0, 200).map(l => logRow(l)).join(''), 'Nothing here yet.');
   const tk = [...op, ...D.tasks.filter(t => t.status === 'Done' && !t.cleared).slice(0, 100)].filter(t => !S.area || t.area === S.area).filter(t => !S.owner || (S.owner === '-' ? !t.owner_id : t.owner_id === +S.owner));
+  sel('nc', opts(cs.map(c => [c.id, c.name]), S.nc, 'All clients')); badge('files', boss() ? D.files.filter(f => ['Sent','Opened'].includes(f.sign?.status)).length : 0);
+  const nq = S.nq.toLowerCase(); put('nlist', D.files.filter(f => (!+S.nc || f.client_id === +S.nc) && (!S.ns || (S.ns === 'wait' ? ['Sent','Opened','Expired'].includes(f.sign?.status) : f.sign?.status === S.ns)) && (!nq || [f.name, f.label, client(f.client_id)?.name, f.sign?.name].join(' ').toLowerCase().includes(nq))).slice(0, 300).map(f => fileRow(f)).join(''), D.files.length ? 'No file matches that.' : 'No files yet. Add a contract or a signed document.');
   put('tlist', TS.map(x => { const l = tk.filter(t => t.status === x); return `<div><h3>${x} <span>${l.length}</span></h3>${l.map(card).join('') || '<p class="empty">None</p>'}</div>`; }).join(''), '');
   if (boss()) put('plist', D.people.map(p => `<div class="row"><div><p>${av(p.id, 'sm')}<b>${esc(p.name)}</b> <span class="pill">${p.role === 'owner' ? 'Owner' : p.role === 'manager' ? 'Admin' : 'Staff'}</span> ${p.off ? '<span class="bad small">Switched off</span>' : p.pending ? '<span class="mut small">Invited, has not set a password yet</span>' : ''}</p><p class="small mut">${esc(p.email)}</p><p class="small">${p.role !== 'staff' ? 'Sees every client. ' : ''}${p.clients.map(client).filter(Boolean).map(c => esc(c.name)).join(', ') || (p.role === 'staff' ? 'No clients assigned yet' : '')}</p></div><div class="act">${p.role === 'owner' || !isOwner() ? '' : (p.pending && !p.off ? `<button data-do="invite" data-id="${p.id}">Resend invitation</button>` : '') + `<button data-open="person" data-id="${p.id}">Change access</button><button data-do="${p.off ? 'on' : 'off'}" data-id="${p.id}">${p.off ? 'Switch back on' : 'Switch off'}</button>`}</div></div>`).join(''), '');
   faces();
@@ -121,7 +123,7 @@ async function loadHist() {
   if (!D || S.view !== 'history') return;
   try { H = await api('history'); drawHist(); } catch (e) { say(e.message); }
 }
-const KIND = { tasks:'Task', inquiries:'Inquiry', log:'Reply or update', comments:'Comment', clients:'Client' };
+const KIND = { tasks:'Task', inquiries:'Inquiry', log:'Reply or update', comments:'Comment', clients:'Client', money:'Accounts', files:'File' };
 function drawHist() {
   sel('hw', opts([...new Map(H.map(h => [h.user_id, h.who]))], S.hw, 'Anyone'));
   const q = S.hq.toLowerCase(), r = H.filter(h => (!S.ha || h.action === S.ha) && (S.hw === '' || h.user_id === +S.hw) && (!q || [h.title, h.details, h.client, h.who].join(' ').toLowerCase().includes(q)));
@@ -189,9 +191,12 @@ const F = {
   task:[['title','What needs doing','text',1],['client_id','Client','client'],['owner_id','Assign to','owner'],['due','Due date','date'],['status','Status',TS],['area','Type of work',AREAS],['link','Google Drive or other link','url',1],['details','Details','area',1]],
   inquiry:[['name','Who is it from?','text'],['source','Where it came from',SRC],['email','Email','text'],['phone','Phone','text'],['owner_id','Assign to','anyone',1],['body','What they asked','area',1]],
   team:[], main:[],
-  person:[['name','Name','text'],['email','Work email','email'],['role','Role',[['staff','Staff: assigned clients only'],['manager','Admin: every client, assigning and time']],1]] };
+  person:[['name','Name','text'],['email','Work email','email'],['role','Role',[['staff','Staff: assigned clients only'],['manager','Admin: every client, time, and Accounts with salaries']],1]] };
 const COL = { client:'clients', log:'log', task:'tasks', person:'people', inquiry:'inquiries' };
 function show(d) {
+  if (d.type === 'money') { dlg = d; return showMoney(d); }
+  if (d.type === 'file') { dlg = d; return showFile(d); }
+  if (d.type === 'sign') { dlg = d; return showSign(d); }
   if (d.type === 'me') { dlg = d; return showMe(); }
   const old = d.id ? (['view','team'].includes(d.type) ? D.clients : D[COL[d.type]]).find(x => x.id === d.id) : null;
   if (d.id && !old) { if (dlg) shut(); return; }
@@ -201,6 +206,7 @@ function show(d) {
     const L = D.log.filter(l => l.client_id === d.id), C = D.comments.filter(c => c.client_id === d.id), T = [...openTasks(), ...D.tasks.filter(t => t.status === 'Done')].filter(t => t.client_id === d.id);
     const fact = (k, v) => v ? `<dt>${k}</dt><dd class="pre">${esc(v)}</dd>` : '', names = D.people.filter(p => p.id !== D.me.id && sees(p, d.id));
     $('body').innerHTML = pill(old.stage) + `<dl class="facts">${fact('Lead', old.lead_id && who(old.lead_id)) + fact('Services', old.services) + fact('Industry', old.industry) + fact('Contact', old.contact) + fact('Email', old.email) + fact('Notes', old.notes) + fact('Team', old.people.map(who).join(', ') || 'No one assigned yet') + (old.link ? `<dt>Files</dt><dd>${link(old.link)}</dd>` : '')}</dl><div class="foot"><button class="go" data-open="log" data-c="${d.id}">Log a reply or update</button><button data-open="task" data-c="${d.id}">Add task</button>${boss() ? `<button data-open="team" data-id="${d.id}">Assign people</button>` : ''}<button data-open="client" data-id="${d.id}">Edit client</button></div>`
+      + `<div class="hd sec"><h3>Files</h3><button class="sm" data-open="file" data-c="${d.id}">Add file</button></div><div class="list">${D.files.filter(f => f.client_id === d.id).map(f => fileRow(f, false)).join('') || '<p class="empty">No files yet. Add the contract or any signed document.</p>'}</div>`
       + `<h3>Comments</h3><div class="cm"><textarea id="cbody" aria-label="Comment" placeholder="Write a comment. Type @ and a name to email someone."></textarea>${names.length ? `<div class="chips">${names.map(p => `<button data-at="${esc(p.name)}">@${esc(p.name)}</button>`).join('')}</div>` : ''}<p class="${d.ok ? 'ok' : 'bad'}" id="err" role="alert">${esc(d.msg)}</p><button data-do="comment" data-id="${d.id}">Post comment</button></div><div class="list">${C.map(c => `<div class="row"><div><span class="mut small">${av(c.user_id, 'sm')}<b>${esc(who(c.user_id))}</b>, ${when(c.created_at)}</span><p class="pre">${esc(c.body)}</p></div><div class="act">${boss() || c.user_id === D.me.id ? `<button class="txt small" data-do="delc" data-id="${c.id}">Delete</button>` : ''}</div></div>`).join('') || '<p class="empty">No comments yet.</p>'}</div>`
       + `<h3>Tasks</h3><div class="list">${T.map(t => taskRow(t, false)).join('') || '<p class="empty">No tasks yet.</p>'}</div><h3>History</h3><div class="list">${L.map(l => logRow(l, false)).join('') || '<p class="empty">Nothing logged yet.</p>'}</div><h3>Who it was assigned to, and when</h3><div class="list" id="asg"><p class="empty">Loading…</p></div>`;
     api('history').then(h => { if (dlg === d && $('asg')) { $('asg').innerHTML = h.filter(x => x.kind === 'clients' && x.ref_id === d.id && x.action === 'Assigned').map(x => `<div class="row"><div><p><b>${esc(x.details)}</b></p><p class="small mut">${when(x.created_at)}, by ${esc(x.who)}</p></div></div>`).join('') || '<p class="empty">No changes recorded yet.</p>'; } }).catch(() => { if (dlg === d && $('asg')) $('asg').innerHTML = '<p class="empty">Could not load this. Close and open the client again.</p>'; });
@@ -237,6 +243,9 @@ $('dlg').addEventListener('close', () => { if (dlg) shut(); });
 const oops = e => { if ($('err')) { $('err').textContent = e.message; $('err').className = 'bad'; } else say(e.message); };
 
 async function save(b) {
+  if (dlg.type === 'money') return saveMoney(b);
+  if (dlg.type === 'file') return saveFile(b);
+  if (dlg.type === 'sign') return sendSign(b);
   const d = dlg, v = {}, old = d.id && d.type !== 'team' ? D[COL[d.type]].find(x => x.id === d.id) : null;
   F[d.type].forEach(([k, , t]) => { const n = $('f-' + k); if (!n || n.disabled) return; const x = t === 'check' ? (n.checked ? 1 : 0) : /_id$/.test(k) ? +n.value : n.value.trim(); if (!old || x !== old[k]) v[k] = x; });
   if (d.type === 'team') { v.lead_id = +$('f-lead').value; v.people = [...$('pick').querySelectorAll('input:checked')].map(n => +n.value); }
@@ -281,13 +290,186 @@ if (dlg?.type === 'view') { dlg.msg = m; dlg.ok = !r.failed.length && !r.blocked
   sendcode: async () => { await api('two-step/send', 'POST'); say('Code sent. Check your email, enter it below and select Turn on.'); },
   confirm: async () => { await api('two-step/confirm', 'POST', { code:$('code').value }); $('code').value = ''; say('Two-step sign-in is on. You will need a code next time you sign in.'); },
 };
+/* ---- client files and signing ---- */
+const size = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+const SG = { Sent:s => `<span class="pill hold">Waiting for ${esc(s.name)}</span>`, Opened:s => `<span class="pill prospect">${esc(s.name)} has opened it</span>`, Signed:s => `<span class="pill active">Signed by ${esc(s.name)}, ${when(s.signed_at)}</span>`, Expired:s => `<span class="pill confirm">Link for ${esc(s.name)} expired</span>` };
+const fileRow = (f, c = true) => { const s = f.sign, open = s && ['Sent','Opened'].includes(s.status); return `<div class="row"><div><p><b>${esc(f.name)}</b> <span class="pill">${esc(f.label)}</span>${f.private ? ' <span class="pill">Admins only</span>' : ''}</p>${c ? cbtn(f.client_id) + ' ' : ''}<span class="small mut">${size(f.bytes)}, added by ${esc(who(f.user_id))}, ${when(f.created_at)}</span>${s ? `<p class="sgn">${SG[s.status](s)}</p>` : ''}</div><div class="act">${s?.status === 'Signed' ? `<button data-do="signedcopy" data-id="${f.id}" data-s="${s.id}">Signed copy</button>` : `<button data-do="getfile" data-id="${f.id}">Download</button>`}${boss() && /\.pdf$/.test(f.name) && s?.status !== 'Signed' ? `<button data-open="sign" data-id="${f.id}">${s ? 'Send again' : 'Get it signed'}</button>` : ''}${open && boss() ? `<button class="txt small" data-do="cancelsign" data-id="${s.id}">Cancel</button>` : ''}${s?.status === 'Signed' ? (isOwner() ? `<button class="txt small" data-do="delfile" data-id="${f.id}">Delete</button>` : '') : boss() || f.user_id === D.me.id ? `<button class="txt small" data-do="delfile" data-id="${f.id}">Delete</button>` : ''}</div></div>`; };
+function showFile(d) {
+  $('dt').textContent = 'Add file';
+  $('body').innerHTML = `<form class="f" novalidate><label class="full">Client<select id="n-client">${opts(D.clients.map(c => [c.id, c.name]), d.c, 'Choose a client')}</select></label><label class="full">File<input id="n-file" type="file" accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png"><span class="small mut">PDF, Word, Excel, PowerPoint, JPG or PNG, up to ${Math.floor(cfg.max / 1048576)} MB. To have it signed here, use a PDF.</span></label><label>What is it?<select id="n-label">${opts(['Contract','Proposal','Invoice','Brand file','Report','Other'], 'Contract')}</select></label>${boss() ? '<label class="ck"><input id="n-private" type="checkbox" checked>Only admins can see it</label>' : ''}</form><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">Add file</button></div>`;
+  if (!$('dlg').open) $('dlg').showModal();
+}
+async function saveFile(b) {
+  const d = dlg, f = $('n-file').files[0], c = +$('n-client').value; $('err').textContent = '';
+  if (!c) return oops(Error('Choose a client first.')); if (!f) return oops(Error('Choose a file first.')); if (f.size > cfg.max) return oops(Error(`That file is over ${Math.floor(cfg.max / 1048576)} MB. Put it in Google Drive and add the link to the client.`));
+  b.disabled = true; b.textContent = 'Adding…';
+  try { await api('files', 'POST', { client_id:c, name:f.name, label:$('n-label').value, private:$('n-private')?.checked ? 1 : 0, data:await rawFile(f) }); await load(); if (d.back && client(d.back)) show({ type:'view', id:d.back }); else shut(); say('File added.'); }
+  catch (e) { oops(e); b.disabled = false; b.textContent = 'Add file'; }
+}
+function showSign(d) {
+  const f = D.files.find(x => x.id === d.id), c = f && client(f.client_id); if (!f) return shut();
+  $('dt').textContent = 'Get it signed';
+  $('body').innerHTML = `<p><b>${esc(f.name)}</b></p><p class="small mut">They get a private link by email, read it on any device and sign. No account needed. You both get a copy.</p><form class="f gap2" novalidate><label>Who is signing?<input id="g-name" type="text" value="${esc(f.sign?.name || c?.contact || '')}"></label><label>Their email<input id="g-email" type="email" autocomplete="off" value="${esc(f.sign?.email || c?.email || '')}"></label><label class="full">Message, if you want one<textarea id="g-message" placeholder="Hi, here is our agreement to read and sign."></textarea></label><label class="ck full"><input id="g-us" type="checkbox" checked>Sign for S2S now too</label><label class="full" id="g-w">Name to sign with for S2S<input id="g-ours" type="text" value="${esc(D.me.name.includes('@') ? '' : D.me.name)}"></label></form><p class="small mut">Good for everyday agreements such as service contracts and proposals. Not for wills, powers of attorney, land transfers or personal guarantees.</p><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">Email the link</button></div>`;
+  $('g-us').addEventListener('change', e => { $('g-w').hidden = !e.target.checked; });
+  if (!$('dlg').open) $('dlg').showModal();
+}
+async function sendSign(b) {
+  const d = dlg, us = $('g-us').checked, ours = $('g-ours').value.trim(); $('err').textContent = '';
+  if (us && !ours) return oops(Error('Type the name to sign with for S2S.'));
+  b.disabled = true; b.textContent = 'Sending…';
+  try {
+    const r = await api('files/' + d.id + '/sign', 'POST', { name:$('g-name').value, email:$('g-email').value, message:$('g-message').value, ours:us ? ours : '' }), to = $('g-email').value.trim(); await load(); if (dlg !== d) return;
+    $('dt').textContent = r.sent ? 'Sent' : 'Link ready'; $('body').innerHTML = `<p>${r.sent ? 'The link is on its way to <b>' + esc(to) + '</b>.' : '<span class="bad">The email did not send.</span> Copy the link and send it yourself.'}</p><label class="nm">You can also send them this link yourself<input id="g-link" readonly value="${esc(r.link)}"></label><p class="small mut">Only send it to the person signing. Anyone with the link can sign. It works for 30 days and is not shown again.</p><div class="foot"><button class="go" id="g-copy">Copy link</button></div>`;
+    $('g-copy').onclick = async () => { $('g-link').select(); try { await navigator.clipboard.writeText(r.link); } catch { document.execCommand('copy'); } $('g-copy').textContent = 'Copied'; };
+  } catch (e) { oops(e); b.disabled = false; b.textContent = 'Email the link'; }
+}
+const lib = () => window.PDFLib ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = cfg.assets + 'pdf-lib.min.js?v=' + cfg.v; s.onload = ok; s.onerror = () => no(Error('The signed copy could not be put together. Try again.')); document.head.append(s); });
+
+/* ---- accounts: owner and admins ---- */
+let K = null;
+const Bk = { tab:'overview', year:0, q:'', cat:'' }, KN = { expense:'Expense', income:'Income', pay:'Salary or contractor' };
+const NOTX = { expense:['Payroll deductions sent to the CRA','Income tax or GST paid to the CRA'], income:['Owner put money in (not income)'] };
+const cents = v => Math.round(Number(String(v || 0).replace(/[, $]/g, '')) * 100) || 0;
+const money = (c, cur = 'CAD') => (c < 0 ? '-' : '') + '$' + (Math.abs(c) / 100).toLocaleString('en-CA', { minimumFractionDigits:2, maximumFractionDigits:2 }) + (cur === 'CAD' ? '' : ' ' + cur);
+const foreign = (c, cur) => cur === 'CAD' ? money(c) : (c / 100).toLocaleString('en-CA', { minimumFractionDigits:2, maximumFractionDigits:2 }) + ' ' + cur;
+const cad = (r, k = 'amount') => Math.round(r[k] * r.rate);
+const isPay = r => r.kind === 'pay' && r.category !== 'Dividend to owner', meal = r => r.category === 'Meals and entertainment', gear = r => r.category === 'Equipment and computers';
+/** What an entry counts for before tax. An estimate: the accountant has the last word. */
+function counts(r, gst) {
+  const g = gst ? cad(r, 'gst') : 0;
+  if (r.kind === 'income') return NOTX.income.includes(r.category) ? 0 : cad(r) - g;
+  if (r.kind === 'pay') return isPay(r) ? cad(r) + cad(r, 'ecpp') - g : 0;
+  return NOTX.expense.includes(r.category) || gear(r) ? 0 : Math.round((cad(r) - g) * r.use_pct / 100 * (meal(r) ? .5 : 1));
+}
+function totals() {
+  const gst = K.set.gst === 'yes', y = K.rows.filter(r => r.day >= K.from && r.day <= K.to), of = k => y.filter(r => r.kind === k), add = (a, f) => a.reduce((n, r) => n + f(r), 0);
+  const ex = of('expense'), inc = of('income'), pay = of('pay'), real = ex.filter(r => !NOTX.expense.includes(r.category));
+  const o = { gst, y, ex, inc, pay, real };
+  o.income = add(inc, r => counts(r, gst)); o.meals = add(ex.filter(meal), r => counts(r, gst)); o.full = add(ex, r => counts(r, gst)) - o.meals; o.people = add(pay, r => counts(r, gst));
+  o.profit = o.income - o.full - o.meals - o.people; o.gear = add(ex.filter(gear), r => Math.round((cad(r) - (gst ? cad(r, 'gst') : 0)) * r.use_pct / 100)); o.spent = add(real, r => cad(r));
+  o.gin = add(inc.filter(r => !NOTX.income.includes(r.category)), r => cad(r, 'gst')); o.gout = add(real, r => Math.round(cad(r, 'gst') * r.use_pct / 100 * (meal(r) ? .5 : 1))) + add(pay, r => cad(r, 'gst'));
+  o.held = add(pay, r => ['cpp','ei','tax','ecpp'].reduce((n, k) => n + cad(r, k), 0)) - add(ex.filter(r => r.category === NOTX.expense[0]), r => cad(r));
+  o.noRec = real.filter(r => !r.files.length); o.owe = y.filter(r => r.status === 'Not paid yet' && r.kind !== 'income'); o.due = inc.filter(r => r.status === 'Not paid yet'); o.back = y.filter(r => r.status === 'Pay someone back');
+  return o;
+}
+async function loadBooks(y) {
+  if (!D || !boss() || S.view !== 'accounts') return;
+  if (y) Bk.year = y;
+  try { K = await api('books' + (Bk.year ? '?year=' + Bk.year : '')); Bk.year = K.year; drawBooks(); } catch (e) { say(e.message); }
+}
+const bar = (l, v, top, extra = '') => `<div class="br"><span>${esc(l)}</span><b>${money(v)}</b><u><i data-w="${Math.max(1, Math.round(v / top * 100))}"></i></u>${extra}</div>`;
+const moneyRow = r => `<div class="row"><div><p><b>${esc(r.party)}</b> <span class="pill">${esc(r.category)}</span>${r.status === 'Paid' ? '' : ` <span class="pill hold">${r.kind === 'income' && r.status === 'Not paid yet' ? 'Not received yet' : r.status}</span>`}</p><p class="small mut">${nice(day(r.day))}${r.kind === 'pay' ? ', ' + esc(r.worker) : ''}${r.client_id && client(r.client_id) ? ', for ' + esc(client(r.client_id).name) : ''}${r.use_pct < 100 ? ', ' + r.use_pct + '% business' : ''}, added by ${esc(r.who)}</p>${r.notes ? `<p class="small pre">${esc(r.notes)}</p>` : ''}${r.files.map(f => `<button class="txt small" data-do="receipt" data-id="${f.id}">${esc(f.name)}</button> `).join('')}${r.kind === 'expense' && !r.files.length && !NOTX.expense.includes(r.category) ? '<p class="small bad">No receipt yet</p>' : ''}</div><div class="amt"><b>${money(cad(r))}</b>${r.currency === 'CAD' ? '' : `<span class="small mut">${foreign(r.amount, r.currency)}</span>`}${r.kind === 'pay' && r.cpp + r.ei + r.tax ? `<span class="small mut">${foreign(r.amount - r.cpp - r.ei - r.tax, r.currency)} to them</span>` : ''}<span><button class="txt small" data-book="${r.id}">Edit</button> <button class="txt small" data-again="${r.id}">Repeat</button></span></div></div>`;
+const ends = (y, m, n) => { const d = new Date(y, m + n, 0); while (d.getDay() % 6 === 0) d.setDate(d.getDate() + 1); return nice(d); };
+function taxList(T) {
+  const e = day(K.to), y = e.getFullYear(), m = e.getMonth() + 1, cy = K.year, L = [
+    ['bank','Save every bank and credit card statement','Check each line against this page so nothing is missed.'],
+    ['invoices','Match every client invoice to a payment','Include clients who pay in US dollars, pounds or naira.'],
+    ['home','Work out the home office share','Measure the work space against the whole home. Keep rent, power, heat and internet bills.'],
+    ['mileage','Finish the mileage log','Date, place, reason and kilometres for each work trip.'],
+    ['equipment','List computers, phones and cameras bought','These are claimed over several years, not all at once.'],
+    ['payroll','Send payroll deductions to the CRA','For most small employers, by the 15th of the month after payday.'],
+    ['t4',`Give T4 slips to employees for ${cy}`,'Due ' + ends(cy + 1, 1, 1) + '.'],
+    ['t4a',`Give T4A slips to contractors in Canada for ${cy}`,'Due ' + ends(cy + 1, 1, 1) + '. See who needs one below.'],
+    ['gst','File the GST/HST return',K.set.gst === 'no' ? 'Not needed while S2S is not registered.' : 'The due date is in your CRA business account.'],
+    ['balance','Pay any corporate tax owing','Usually by ' + ends(y, m, 2) + '. Some small Canadian companies have until ' + ends(y, m, 3) + '. This comes before the return is due.'],
+    ['t2','File the T2 corporate return','Due ' + ends(y, m, 6) + '.'],
+    ['at1','Ask whether the Alberta return (AT1) is needed','Alberta collects its own corporate tax.'],
+    ['accountant','Send everything to the accountant','Use the two downloads below. Leave time for questions.'],
+    ['keep','Store the records safely','The CRA can ask for them for 6 years after the tax year ends.'] ];
+  return L.map(([k, a, b]) => { const d = K.done[k]; return `<label class="tl"><input type="checkbox" data-tax="${k}"${d ? ' checked' : ''}><span><b>${a}</b><span class="small mut">${b}${d ? ` Done by ${esc(d.who)}, ${when(d.at)}.` : ''}</span></span></label>`; }).join('');
+}
+function drawBooks() {
+  if (!K) return;
+  const T = totals(), L = K.lists, tab = Bk.tab;
+  put('btabs', [['overview','Overview'],['expense','Expenses'],['income','Income'],['pay','Salaries'],['tax','Taxes']].map(([k, n]) => `<button data-tab="${k}"${tab === k ? ' aria-current="page"' : ''}>${n}</button>`).join(''));
+  sel('byear', opts(K.years.map(y => [y, K.set.start === 1 ? y : 'Year ending ' + y]), K.year));
+  const ask = K.set.gst ? '' : `<div class="card"><h3>Two quick settings first</h3><p class="small mut">They change how the totals are worked out.</p>${setForm()}</div>`;
+  let h = '';
+  if (tab === 'overview') {
+    const cat = {}; T.real.forEach(r => cat[r.category] = (cat[r.category] || 0) + cad(r)); const cs = Object.entries(cat).sort((a, b) => b[1] - a[1]);
+    const ms = [...Array(12)].map((_, i) => { const a = day(K.from), d = new Date(a.getFullYear(), a.getMonth() + i, 1), k = iso(d).slice(0, 7), f = (t, g) => T.y.filter(r => r.day.slice(0, 7) === k && g(r)).reduce((n, r) => n + t(r), 0); return [d, f(r => cad(r) - (T.gst ? cad(r, 'gst') : 0), r => r.kind === 'income' && !NOTX.income.includes(r.category)), f(r => cad(r) + cad(r, 'ecpp'), r => r.kind === 'pay' && isPay(r) || r.kind === 'expense' && !NOTX.expense.includes(r.category))]; }), top = Math.max(1, ...ms.flatMap(m => [m[1], m[2]]));
+    const todo = [T.noRec.length && `<div class="row"><p><b>${pl(T.noRec.length, 'expense has', 'expenses have')} no receipt.</b> Without one, the CRA can refuse the claim.</p><div class="act"><button data-tab="expense" data-need="1">Show them</button></div></div>`, T.back.length && `<div class="row"><p><b>${money(T.back.reduce((n, r) => n + cad(r), 0))} to pay back</b> to people who used their own money. The notes should say who.</p></div>`, T.owe.length && `<div class="row"><p><b>${money(T.owe.reduce((n, r) => n + cad(r), 0))} still to pay</b> across ${pl(T.owe.length, 'bill')}.</p></div>`, T.due.length && `<div class="row"><p><b>${money(T.due.reduce((n, r) => n + cad(r), 0))} still owed to S2S</b> across ${pl(T.due.length, 'payment')}.</p></div>`, T.held > 0 && `<div class="row"><p><b>${money(T.held)} in payroll deductions</b> not marked as sent to the CRA yet.</p></div>`].filter(Boolean).join('');
+    h = `<div class="tiles">${[['Income', T.income, T.gst ? 'Without GST or HST' : ''],['Expenses', T.spent, 'Everything spent'],['Salaries and contractors', T.people, 'With the employer share of CPP and EI'],['Profit before tax', T.profit, 'An estimate. See Taxes.']].map(x => `<div><span>${x[0]}</span><b>${money(x[1])}</b><small>${x[2]}</small></div>`).join('')}</div>${ask}<div class="two"><div><h2>Month by month</h2><p class="small mut key"><i></i> Money in <i class="o"></i> Money out</p><div class="mo">${ms.map(m => { const n = m[0].toLocaleDateString('en-CA', { month:'short' }); return `<div role="img" aria-label="${n}: in ${money(m[1])}, out ${money(m[2])}" title="${n}: in ${money(m[1])}, out ${money(m[2])}"><span><i data-h="${m[1] / top * 100}"></i><i class="o" data-h="${m[2] / top * 100}"></i></span>${n}</div>`; }).join('')}</div></div><div><h2>To sort out</h2><div class="list">${todo || '<p class="empty">Nothing to chase right now.</p>'}</div></div></div><div class="card"><h2>Where the money goes</h2>${cs.length ? cs.slice(0, 10).map(c => bar(c[0], c[1], cs[0][1])).join('') : '<p class="empty">Add your first expense to see this.</p>'}</div>`;
+  } else if (tab === 'tax') {
+    const used = new Set(T.ex.map(r => r.category)), miss = [['Home office','a share of rent, power, heat and internet if you work from home'],['Phone and internet','the work share of your phone plan'],['Software and subscriptions','Canva, Mailchimp, Claude, hosting, scheduling tools'],['Bank and payment fees','monthly fees, PayPal, Stripe and currency fees'],['Training and courses','courses and certificates for the work you do'],['Accounting and legal','your accountant, incorporation and contract fees'],['Meals and entertainment','client meals. Usually half counts'],['Vehicle','client visits, with a mileage log'],['Office rent and mailbox','rent for a desk or a business mailbox'],['Insurance','business insurance'],['Memberships and licences','marketing associations, the annual corporate filing'],['Equipment and computers','laptops, phones, cameras']].filter(x => !used.has(x[0]));
+    const ppl = {}; K.rows.filter(r => r.kind === 'pay' && r.day.slice(0, 4) === String(K.year)).forEach(r => { const k = r.party.trim().toLowerCase() + '|' + r.worker; const o = ppl[k] ||= { n:r.party, w:r.worker, t:0, d:0, v:0 }; if (r.category === 'Dividend to owner') o.v += cad(r); else { o.t += cad(r) - cad(r, 'gst'); o.d += cad(r, 'cpp') + cad(r, 'ei') + cad(r, 'tax'); } });
+    const slip = p => [p.t && (p.w === 'Contractor outside Canada' ? 'None if all the work was done outside Canada' : p.w === 'Contractor in Canada' ? (p.t >= 50000 ? 'T4A' : 'None yet, under $500') : 'T4'), p.v && 'T5 for dividends'].filter(Boolean).join(', ');
+    const ln = (a, b, c = '') => `<div class="ln${c}"><span>${a}</span><b>${b}</b></div>`;
+    h = `<div class="two"><div><h2>Profit estimate for ${K.year}</h2><div class="list">${ln('Income' + (T.gst ? ', without GST or HST' : ''), money(T.income)) + ln('Expenses that count in full', money(-T.full)) + ln('Half of meals and entertainment', money(-T.meals)) + ln('Salaries, contractors and employer CPP and EI', money(-T.people)) + ln('Profit before tax', money(T.profit), ' sum')}</div>${T.gear ? `<p class="small mut">Not included: ${money(T.gear)} of equipment. It is claimed over several years, so your accountant works out this year's share.</p>` : ''}<p class="small mut">This is a guide, not a tax return. Your accountant confirms the final figures.</p></div><div><h2>GST and HST</h2><div class="list">${K.set.gst === 'yes' ? ln('Collected from clients', money(T.gin)) + ln('Paid on expenses, to claim back', money(-T.gout)) + ln(T.gin - T.gout < 0 ? 'The CRA owes S2S' : 'S2S owes the CRA', money(Math.abs(T.gin - T.gout)), ' sum') : K.set.gst === 'no' ? `<p>S2S is marked as not registered, so GST you pay stays part of each expense.</p>${T.income > 2500000 ? '<p class="bad">Income is near or over $30,000. Ask your accountant whether S2S has to register now.</p>' : '<p class="small mut">Registration is required once sales pass $30,000 over four quarters in a row, or in a single quarter.</p>'}` : '<p>Choose your GST setting below.</p>'}</div><h2 class="gap">Settings</h2>${setForm()}</div></div>
+    <div class="card"><h2>Often missed</h2><p class="mut small">Nothing is recorded for these yet. Add any that S2S really paid for. Each one lowers the profit you are taxed on.</p><div class="list">${miss.map(x => `<div class="row"><p><b>${x[0]}</b> <span class="small mut">${x[1]}</span></p><div class="act"><button data-book="0" data-k="expense" data-c="${x[0]}">Add</button></div></div>`).join('') || '<p class="empty">You have something in every common category.</p>'}</div></div>
+    <div class="card"><h2>Tax checklist for ${K.year}</h2><div class="list">${taxList(T)}</div></div>
+    <div class="card"><h2>Paid to each person, January to December ${K.year}</h2><div class="list">${Object.values(ppl).map(p => `<div class="row"><div><p><b>${esc(p.n)}</b></p><p class="small mut">${esc(p.w)}${p.d ? ', ' + money(p.d) + ' in deductions' : ''}</p></div><div class="amt"><b>${money(p.t + p.v)}</b><span class="small mut">Slip: ${slip(p)}</span></div></div>`).join('') || '<p class="empty">No salaries recorded yet.</p>'}</div></div>
+    <div class="card"><h2>For your accountant</h2><p class="mut small">The spreadsheet opens in Excel or Google Sheets and lists every entry for ${K.year}.</p><div class="foot"><button class="go" data-do="csv">Download the spreadsheet</button><button data-do="zip">Download all receipts</button></div></div>`;
+  } else {
+    const rows = { expense:T.ex, income:T.inc, pay:T.pay }[tab], q = Bk.q.toLowerCase(), f = rows.filter(r => (!Bk.cat || (Bk.cat === '!' ? T.noRec.includes(r) : r.category === Bk.cat)) && (!q || [r.party, r.category, r.notes, client(r.client_id)?.name].join(' ').toLowerCase().includes(q)));
+    h = `<div class="card"><div class="hd"><h2>${{ expense:'Expenses', income:'Income', pay:'Salaries and contractors' }[tab]}</h2><button class="go" data-book="0" data-k="${tab}">${{ expense:'Add expense', income:'Add income', pay:'Add salary' }[tab]}</button></div>${tab === 'pay' ? '<p class="mut small">This records what was paid. It does not send money or work out deductions.</p>' : ''}<div class="bar"><input id="bq" type="search" placeholder="Search" aria-label="Search entries" value="${esc(Bk.q)}"><select id="bcat" aria-label="Type">${opts([...(tab === 'expense' ? [['!', 'No receipt yet']] : []), ...L[tab].map(x => [x, x])], Bk.cat, 'All types')}</select></div><div class="ln sum"><span>${pl(f.length, 'entry', 'entries')}</span><b>${money(f.reduce((n, r) => n + cad(r), 0))}</b></div><div class="list">${f.slice(0, 500).map(moneyRow).join('') || `<p class="empty">${rows.length ? 'Nothing matches that.' : { expense:'No expenses yet. Add one and attach its receipt.', income:'No income yet. Add each client payment as it arrives.', pay:'No salaries yet. Add each payment, then use Repeat next month.' }[tab]}</p>`}</div></div>`;
+  }
+  const foc = document.activeElement?.id === 'bq' ? $('bq').selectionStart : -1;
+  put('bbody', h);
+  $('bbody').querySelectorAll('[data-h]').forEach(n => n.style.setProperty('--h', n.dataset.h + '%')); $('bbody').querySelectorAll('[data-w]').forEach(n => n.style.setProperty('--w', n.dataset.w + '%'));
+  if (foc >= 0 && $('bq')) { $('bq').focus(); $('bq').setSelectionRange(foc, foc); }
+}
+const setForm = () => `<div class="f"><label>Is S2S registered for GST?<select id="sgst">${opts([['yes','Yes'],['no','No']], K.set.gst, 'Choose')}</select></label><label>Tax year starts in<select id="sstart">${opts([...Array(12)].map((_, i) => [i + 1, new Date(2026, i, 1).toLocaleDateString('en-CA', { month:'long' })]), K.set.start)}</select></label></div><p class="small mut">Most companies start in January. Your last T2 return shows yours.</p><div class="foot"><button data-do="bset">Save settings</button></div>`;
+function showMoney(d) {
+  const old = d.id ? K.rows.find(r => r.id === d.id) : null, v = { day:iso(), currency:'CAD', rate:1, status:'Paid', use_pct:100, worker:'Employee', category:'', files:[], ...(d.pre || {}), ...(old || {}) }, k = v.kind, L = K.lists, m = x => x ? (x / 100).toFixed(2) : '';
+  d.kind = k;
+  const inp = (i, l, x, t = 'text', e = '') => `<label>${l}<input id="m-${i}" type="${t}" value="${esc(x)}" ${e}></label>`, num = (i, l) => inp(i, l, m(v[i]), 'text', 'inputmode="decimal" placeholder="0.00"'), names = [...new Set([...(k === 'pay' ? D.people.map(p => p.name) : k === 'income' ? D.clients.map(c => c.name) : []), ...K.rows.filter(r => r.kind === k).map(r => r.party)])];
+  $('dt').textContent = (old ? 'Edit ' : 'Add ') + { expense:'expense', income:'income', pay:'salary or contractor payment' }[k];
+  $('body').innerHTML = `<form class="f" novalidate>${inp('party', { expense:'Who you paid', income:'Who paid you', pay:'Who was paid' }[k], v.party || '', 'text', 'list="m-names" autocomplete="off"')}<datalist id="m-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>${inp('day', 'Date', v.day, 'date')}<label>Type<select id="m-category">${opts(L[k], v.category, 'Choose')}</select></label>${k === 'pay' ? `<label>They are<select id="m-worker">${opts(L.worker, v.worker)}</select></label>` : `<label>Client, if it was for one<select id="m-client_id">${opts(D.clients.map(c => [c.id, c.name]), v.client_id, 'None')}</select></label>`}${num('amount', k === 'pay' ? 'Pay before deductions' : 'Total, with tax')}<label>Currency<select id="m-currency">${opts(L.cur, v.currency)}</select></label><label class="full" id="w-rate">What 1 unit was worth in Canadian dollars that day<input id="m-rate" type="text" inputmode="decimal" value="${v.currency === 'CAD' ? '' : v.rate}"><span class="small mut">The CRA accepts the Bank of Canada rate. Search "Bank of Canada exchange rates".</span></label><div class="full f sub" id="w-gst">${num('gst', 'GST or HST inside that total')}</div>${k === 'pay' ? `<div class="full f sub" id="w-emp">${num('cpp', 'CPP taken off')}${num('ei', 'EI taken off')}${num('tax', 'Income tax taken off')}${num('ecpp', 'CPP and EI S2S pays on top')}</div>` : ''}<label>Status<select id="m-status">${opts(k === 'income' ? [['Paid','Received'],['Not paid yet','Not received yet']] : [['Paid','Paid by S2S'],['Not paid yet','Not paid yet'],['Pay someone back','Paid personally, S2S owes them']], v.status)}</select></label>${k === 'expense' ? inp('use_pct', 'How much was for work, in %', v.use_pct, 'number', 'min="1" max="100"') : ''}<label class="full">Notes<textarea id="m-notes">${esc(v.notes || '')}</textarea></label><div class="full"><b class="small">${k === 'pay' ? 'Pay stub or invoice' : k === 'income' ? 'Invoice' : 'Receipt'}</b>${v.files.map(f => `<p class="small">${esc(f.name)} <button type="button" class="txt small" data-do="receipt" data-id="${f.id}">Open</button> <button type="button" class="txt small bad" data-do="delreceipt" data-id="${f.id}">Remove</button></p>`).join('')}<div class="pf"><input type="file" id="m-file" accept="image/*,application/pdf" aria-label="Attach a photo or PDF"></div><p class="small mut">A photo or a PDF under 3 MB.</p></div></form><p class="small mut">Never type a social insurance, bank or card number here.</p><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">Save</button>${old && isOwner() ? '<button class="txt bad" id="del">Delete</button>' : ''}</div>`;
+  const fit = () => { const w = $('m-worker')?.value; $('w-rate').hidden = $('m-currency').value === 'CAD'; $('w-gst').hidden = k === 'pay' && w !== 'Contractor in Canada'; if ($('w-emp')) $('w-emp').hidden = !['Employee','Owner'].includes(w); };
+  ['m-currency','m-worker'].forEach(i => $(i)?.addEventListener('change', fit)); fit();
+  if (!$('dlg').open) $('dlg').showModal();
+}
+const rawFile = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = () => no(Error('That file could not be read.')); r.readAsDataURL(f); });
+const snap = f => new Promise((ok, no) => { const i = new Image(), r = new FileReader(); i.onload = () => { const k = Math.min(1, 1900 / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.width * k)); c.height = Math.max(1, Math.round(i.height * k)); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', .85).split(',')[1]); }; i.onerror = () => no(Error('That picture could not be opened. Use a JPG, PNG or PDF.')); r.onload = () => { i.src = r.result; }; r.readAsDataURL(f); });
+async function saveMoney(b) {
+  const d = dlg, v = { kind:d.kind }, file = $('m-file').files[0]; b.disabled = true; b.textContent = 'Saving…'; $('err').textContent = '';
+  ['party','day','category','worker','client_id','amount','currency','rate','gst','cpp','ei','tax','ecpp','status','use_pct','notes'].forEach(k => { const n = $('m-' + k); if (n) v[k] = n.closest('[hidden]') ? (k === 'rate' ? 1 : 0) : n.value.trim(); });
+  try {
+    let data; if (file) { if (file.type === 'application/pdf') { if (file.size > 3e6) throw Error('That PDF is over 3 MB. Use a smaller one.'); data = await rawFile(file); } else data = await snap(file); }
+    const r = await api('books' + (d.id ? '/' + d.id : ''), 'POST', v); d.id = r.id;
+    if (data) await api('books/' + r.id + '/receipt', 'POST', { name:file.name, data });
+    const y = +v.day.slice(0, 4); shut(); await loadBooks(v.day < K.from || v.day > K.to ? (K.set.start > 1 && +v.day.slice(5, 7) >= K.set.start ? y + 1 : y) : 0); say(data ? 'Saved with its receipt.' : 'Saved.');
+  } catch (e) { oops(e); b.disabled = false; b.textContent = 'Save'; }
+}
+const give = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+function csv() {
+  const c = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }, n = x => (x / 100).toFixed(2), T = totals();
+  const out = [['Date','Kind','Who','Type','Worker','Client','Currency','Total','Rate to CAD','Total in CAD','GST or HST in CAD','CPP in CAD','EI in CAD','Income tax in CAD','Employer CPP and EI in CAD','Business use %','Counts before tax in CAD','Status','Receipts','Notes'], ...[...T.y].reverse().map(r => [r.day, KN[r.kind], r.party, r.category, r.worker, client(r.client_id)?.name || '', r.currency, n(r.amount), r.rate, n(cad(r)), n(cad(r, 'gst')), n(cad(r, 'cpp')), n(cad(r, 'ei')), n(cad(r, 'tax')), n(cad(r, 'ecpp')), r.use_pct, n(counts(r, T.gst)), r.status, r.files.map(f => f.name).join('; '), r.notes])];
+  give(new Blob(['\ufeff' + out.map(r => r.map(c).join(',')).join('\r\n')], { type:'text/csv' }), 'S2S accounts ' + K.year + '.csv');
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !K) return; const s = b.dataset;
+  if (s.tab) { Bk.tab = s.tab; Bk.q = ''; Bk.cat = s.need ? '!' : ''; drawBooks(); }
+  else if (s.book !== undefined) show({ type:'money', id:+s.book, pre:{ kind:s.k, category:s.c || '' } });
+  else if (s.again) { const { id, day:x, files, client_id, ...r } = K.rows.find(r => r.id === +s.again); show({ type:'money', id:0, pre:{ ...r, client_id } }); }
+});
+document.addEventListener('input', e => { if (e.target.id === 'bq') { Bk.q = e.target.value; drawBooks(); } });
+document.addEventListener('change', async e => {
+  const n = e.target;
+  if (n.id === 'bcat') { Bk.cat = n.value; drawBooks(); }
+  if (n.id === 'byear') { $('byear').blur(); loadBooks(+n.value); }
+  if (n.dataset.tax) { try { await api('books-done', 'POST', { year:K.year, key:n.dataset.tax, done:n.checked ? 1 : 0 }); await loadBooks(); } catch (x) { n.checked = !n.checked; say(x.message); } }
+});
+Object.assign(acts, {
+  getfile: async id => { const r = await api('files/' + id); S2S.give(S2S.bytes(r.data), r.name, 'application/octet-stream'); return false; },
+  signedcopy: async (id, b) => { const [f, c] = await Promise.all([api('files/' + id), api('signs/' + b.dataset.s + '/cert'), lib()]); if (!await S2S.signed(f.data, c.data, f.name)) say('This PDF is locked, so the document and its certificate were downloaded as two files. Keep them together.'); return false; },
+  cancelsign: async (id, b) => sure(b, 'Tap again to cancel') && (await api('signs/' + id + '/cancel', 'POST'), true),
+  delfile: async (id, b) => sure(b, 'Tap again to delete') && (await api('files/' + id, 'DELETE'), true),
+  bset: async () => { await api('books-settings', 'POST', { gst:$('sgst').value, start:+$('sstart').value }); Bk.year = 0; await loadBooks(); say('Settings saved.'); return false; },
+  receipt: async id => { const r = await api('receipts/' + id), x = Uint8Array.from(atob(r.data), c => c.charCodeAt(0)); give(new Blob([x], { type:r.name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg' }), r.name); return false; },
+  delreceipt: async (id, b) => { if (!sure(b, 'Tap again to remove')) return false; await api('receipts/' + id, 'DELETE'); b.closest('p').remove(); await loadBooks(); return false; },
+  csv: () => { csv(); return false; },
+  zip: async () => { const r = await fetch(cfg.api + 'receipts-zip' + (cfg.api.includes('?') ? '&' : '?') + 'year=' + K.year, { credentials:'same-origin', headers:{ 'X-WP-Nonce':cfg.nonce } }); if (!r.ok) throw Error((await r.json().catch(() => null))?.message || 'The receipts could not be downloaded.'); give(await r.blob(), 'S2S receipts ' + K.year + '.zip'); return false; },
+});
+
 document.addEventListener('submit', e => { e.preventDefault(); if (dlg && $('save')) save($('save')); else if (dlg?.type === 'me') document.querySelector('[data-do=callme]').click(); });
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b || !D) return;
   const s = b.dataset, id = +s.id || 0;
   if (b.id === 'x') return shut();
   if (b.id === 'save') { e.preventDefault(); return save(b); }
-  if (b.id === 'del') { if (!sure(b, 'Tap again to delete for everyone')) return; try { await api(COL[dlg.type] + '/' + dlg.id, 'DELETE'); shut(); await load(); } catch (x) { oops(x); } return; }
+  if (b.id === 'del') { if (!sure(b, dlg.type === 'money' ? 'Tap again to delete it and its receipts' : 'Tap again to delete for everyone')) return; if (dlg.type === 'money') { try { await api('books/' + dlg.id, 'DELETE'); shut(); await loadBooks(); } catch (x) { oops(x); } return; } try { await api(COL[dlg.type] + '/' + dlg.id, 'DELETE'); shut(); await load(); } catch (x) { oops(x); } return; }
   if (s.theme) { try { await api('me', 'POST', { theme:s.theme }); await load(); showMe(); } catch (x) { oops(x); } return; }
   if (s.at) { const t = $('cbody'); t.value += (t.value && !/\s$/.test(t.value) ? ' ' : '') + '@' + s.at + ' '; t.focus(); return; }
   if (s.open) return show({ type:s.open, id, c:+s.c || 0, back: dlg?.type === 'view' && s.open !== 'view' ? dlg.id : 0 });
@@ -309,11 +491,11 @@ document.addEventListener('change', async e => {
   try { const r = await api('import', 'POST', JSON.parse(await e.target.files[0].text())); say(`Imported ${pl(r.clients, 'client')}, ${pl(r.log, 'entry', 'entries')} and ${pl(r.tasks, 'task')}.`); await load(); await drawSec(); }
   catch (x) { say(x instanceof SyntaxError ? 'That is not an S2S records file.' : x.message); }
 });
-[['q','q'],['pq','pq'],['fs','stage'],['fo','lead'],['fk','kind'],['fc','client'],['fw','owner'],['fa','area'],['fi','cleared']].forEach(([i, k]) => $(i).addEventListener('input', e => { S[k] = e.target.value; draw(); }));
+[['q','q'],['pq','pq'],['fs','stage'],['fo','lead'],['fk','kind'],['fc','client'],['fw','owner'],['fa','area'],['fi','cleared'],['nq','nq'],['nc','nc'],['ns','ns']].forEach(([i, k]) => $(i).addEventListener('input', e => { S[k] = e.target.value; draw(); }));
 function route() {
   const h = location.hash.slice(1), m = /^client-(\d+)$/.exec(h);
   if (m) { draw(); if (client(+m[1])) show({ type:'view', id:+m[1] }); else say('That client is not on your list. Ask an admin to assign it to you.'); return; }
-  S.view = VIEWS.includes(h) ? h : 'today'; draw(); drawSec(); loadHist(); loadTime();
+  S.view = VIEWS.includes(h) ? h : 'today'; draw(); drawSec(); loadHist(); loadTime(); loadBooks();
 }
 [['hq','hq'],['ha','ha'],['hw','hw']].forEach(([i, k]) => $(i).addEventListener('input', e => { S[k] = e.target.value; drawHist(); }));
 addEventListener('hashchange', () => { say(''); if (dlg) { dlg = null; $('dlg').close(); } if (D) route(); });

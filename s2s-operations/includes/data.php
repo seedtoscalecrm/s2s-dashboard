@@ -25,11 +25,11 @@ function s2s_ops_activate() {
 
 /** Uploading a newer version does not run activation, so tables are brought up to date here, once. */
 add_action( 'init', function () {
-	if ( (int) get_option( 's2s_db' ) >= 4 || ! get_option( 's2s_owner' ) ) { return; }
+	if ( (int) get_option( 's2s_db' ) >= 5 || ! get_option( 's2s_owner' ) ) { return; }
 	if ( (int) get_option( 's2s_db_lock' ) && time() - (int) get_option( 's2s_db_lock' ) > 300 ) { delete_option( 's2s_db_lock' ); }
 	if ( ! add_option( 's2s_db_lock', time(), '', false ) ) { return; }
 	s2s_ops_tables();
-	if ( (int) get_option( 's2s_db' ) >= 4 ) { s2s_add_own_brands(); }
+	if ( (int) get_option( 's2s_db' ) >= 5 ) { s2s_add_own_brands(); }
 	delete_option( 's2s_db_lock' );
 }, 0 );
 
@@ -159,7 +159,80 @@ function s2s_ops_tables() {
   data longtext NOT NULL,
   PRIMARY KEY  (user_id,kind)
 ) $c;" );
-	foreach ( array( 'clients' => 'link', 'tasks' => 'cleared', 'inquiries' => 'cleared', 'history' => 'action', 'days' => 'seconds', 'photos' => 'data' ) as $t => $col ) {
+	dbDelta( "CREATE TABLE " . s2s_t( 'money' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  kind varchar(10) NOT NULL,
+  day varchar(10) NOT NULL,
+  party varchar(200) NOT NULL,
+  category varchar(60) NOT NULL,
+  currency varchar(3) NOT NULL DEFAULT 'CAD',
+  rate decimal(16,8) NOT NULL DEFAULT 1,
+  amount bigint(20) NOT NULL,
+  gst bigint(20) NOT NULL DEFAULT 0,
+  cpp bigint(20) NOT NULL DEFAULT 0,
+  ei bigint(20) NOT NULL DEFAULT 0,
+  tax bigint(20) NOT NULL DEFAULT 0,
+  ecpp bigint(20) NOT NULL DEFAULT 0,
+  worker varchar(40) NOT NULL DEFAULT '',
+  client_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  status varchar(20) NOT NULL DEFAULT 'Paid',
+  use_pct int(10) unsigned NOT NULL DEFAULT 100,
+  notes text NOT NULL,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  updated_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY day (day)
+) $c;" );
+	dbDelta( "CREATE TABLE " . s2s_t( 'receipts' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  money_id bigint(20) unsigned NOT NULL,
+  name varchar(200) NOT NULL,
+  bytes bigint(20) unsigned NOT NULL DEFAULT 0,
+  data longtext NOT NULL,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY money_id (money_id)
+) $c;" );
+	dbDelta( "CREATE TABLE " . s2s_t( 'files' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  client_id bigint(20) unsigned NOT NULL,
+  name varchar(200) NOT NULL,
+  label varchar(40) NOT NULL,
+  private tinyint(1) NOT NULL DEFAULT 0,
+  bytes bigint(20) unsigned NOT NULL DEFAULT 0,
+  hash varchar(64) NOT NULL,
+  data longtext NOT NULL,
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  PRIMARY KEY  (id),
+  KEY client_id (client_id)
+) $c;" );
+	dbDelta( "CREATE TABLE " . s2s_t( 'signs' ) . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  file_id bigint(20) unsigned NOT NULL,
+  client_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  name varchar(200) NOT NULL,
+  email varchar(200) NOT NULL,
+  message text NOT NULL,
+  token varchar(64) NOT NULL,
+  status varchar(20) NOT NULL,
+  hash varchar(64) NOT NULL,
+  ours varchar(200) NOT NULL DEFAULT '',
+  user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+  created_at datetime NOT NULL,
+  expires_at datetime NOT NULL,
+  opened_at datetime DEFAULT NULL,
+  signed_at datetime DEFAULT NULL,
+  signed_name varchar(200) NOT NULL DEFAULT '',
+  ip varchar(45) NOT NULL DEFAULT '',
+  agent varchar(300) NOT NULL DEFAULT '',
+  cert longtext NOT NULL,
+  PRIMARY KEY  (id),
+  KEY file_id (file_id)
+) $c;" );
+	foreach ( array( 'files' => 'data', 'signs' => 'cert', 'money' => 'use_pct', 'receipts' => 'data', 'clients' => 'link', 'tasks' => 'cleared', 'inquiries' => 'cleared', 'history' => 'action', 'days' => 'seconds', 'photos' => 'data' ) as $t => $col ) {
 		if ( ! in_array( $col, (array) $wpdb->get_col( 'SHOW COLUMNS FROM ' . s2s_t( $t ) ), true ) ) { return; } // Try again on the next visit.
 	}
 	if ( (int) get_option( 's2s_db' ) < 3 ) { // Anything cleared before history existed is listed without a name.
@@ -167,7 +240,7 @@ function s2s_ops_tables() {
 			foreach ( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( $t ) . ' WHERE cleared = 1' ) as $row ) { s2s_history( $t, $row, 'Cleared', 0, $row->updated_at ); }
 		}
 	}
-	update_option( 's2s_db', 4 );
+	update_option( 's2s_db', 5 );
 }
 
 /** The one owner account. 0 only if that account no longer exists. */

@@ -105,7 +105,7 @@ add_filter( 'pre_option_users_can_register', function () { return '0'; } );
 add_filter( 'pre_option_blog_public', function () { return '0'; } );
 add_filter( 'rest_authentication_errors', function ( $r ) {
 	if ( is_wp_error( $r ) ) { return $r; }
-	if ( '/s2s/v1/intake' === untrailingslashit( (string) ( $GLOBALS['wp']->query_vars['rest_route'] ?? '' ) ) ) { return $r; } // Checks its own key.
+	if ( in_array( untrailingslashit( (string) ( $GLOBALS['wp']->query_vars['rest_route'] ?? '' ) ), array( '/s2s/v1/intake', '/s2s/v1/sign/open', '/s2s/v1/sign/done' ), true ) ) { return $r; } // Each checks its own key.
 	return s2s_role( get_current_user_id() ) ? $r : new WP_Error( 's2s_signin', 'Sign in first.', array( 'status' => 401 ) );
 }, 200 );
 add_filter( 'rest_pre_dispatch', function ( $r, $server, $request ) {
