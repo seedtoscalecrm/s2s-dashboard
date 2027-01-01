@@ -1,5 +1,5 @@
 <?php
-/** Accounts: expenses, income, salaries, receipts and the tax checklist. The owner and admins only. */
+/** Accounts: expenses, income, salaries, receipts and the tax checklist. The owner and account admins only. */
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 const S2S_SPEND  = array( 'Software and subscriptions', 'Advertising and marketing', 'Website and hosting', 'Accounting and legal', 'Bank and payment fees', 'Phone and internet', 'Home office', 'Office rent and mailbox', 'Office supplies', 'Equipment and computers', 'Travel', 'Meals and entertainment', 'Vehicle', 'Training and courses', 'Insurance', 'Memberships and licences', 'Client project costs', 'Loan and card interest', 'Payroll deductions sent to the CRA', 'Income tax or GST paid to the CRA', 'Other' );
@@ -11,7 +11,7 @@ const S2S_PAID   = array( 'Paid', 'Not paid yet', 'Pay someone back' );
 const S2S_TAXKEY = array( 'bank', 'invoices', 'home', 'mileage', 'equipment', 'payroll', 't4', 't4a', 'gst', 't2', 'at1', 'balance', 'accountant', 'keep' );
 
 add_action( 'rest_api_init', function () {
-	$boss = function () { return s2s_sees_all( get_current_user_id() ); };
+	$boss = function () { return s2s_sees_money( get_current_user_id() ); };
 	$own  = function () { return 'owner' === s2s_role( get_current_user_id() ); };
 	$r    = function ( $path, $method, $cb, $perm ) { register_rest_route( 's2s/v1', $path, array( 'methods' => $method, 'callback' => $cb, 'permission_callback' => $perm ) ); };
 	$r( '/books', 'GET', 's2s_api_books', $boss );

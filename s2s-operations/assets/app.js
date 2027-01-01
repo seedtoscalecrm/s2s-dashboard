@@ -40,7 +40,7 @@ const pl = (n, a, b) => n + ' ' + (n === 1 ? a : b || a + 's');
 const person = id => D.people.find(p => p.id === id);
 const who = id => person(id)?.name || 'Imported record';
 const client = id => D.clients.find(c => c.id === id);
-const boss = () => D.me.role !== 'staff', isOwner = () => D.me.role === 'owner';
+const boss = () => D.me.role !== 'staff', isOwner = () => D.me.role === 'owner', cash = () => ['owner','accounts'].includes(D.me.role);
 const sees = (p, c) => !p.off && (p.role !== 'staff' || !c || client(c)?.people.includes(p.id));
 const due = t => { const n = diff(t.due), d = nice(day(t.due)); if (n === null) return '<span class="mut">No due date</span>'; if (t.status === 'Done') return 'Due ' + d; return n < 0 ? `<span class="bad">Overdue, ${d}</span>` : n === 0 ? '<b>Due today</b>' : n === 1 ? '<b>Due tomorrow</b>' : 'Due ' + d; };
 const cbtn = id => client(id) ? `<button class="name" data-open="view" data-id="${id}">${esc(client(id).name)}</button>` : '<b>S2S internal</b>';
@@ -84,11 +84,12 @@ const say = t => { $('note').textContent = t || ''; $('note').hidden = !t; };
 /* ---- drawing ---- */
 function draw() {
   if (!D) return;
-  if (!isOwner() && S.view === 'security' || !boss() && ['team','time','accounts'].includes(S.view)) S.view = 'today';
+  if (!isOwner() && S.view === 'security' || !boss() && S.view === 'team' || !cash() && ['time','accounts'].includes(S.view)) S.view = 'today';
   VIEWS.forEach(v => $('v-' + v).hidden = v !== S.view);
   document.querySelectorAll('nav a[href]').forEach(a => a.hash === '#' + S.view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('.own').forEach(n => n.hidden = !isOwner());
   document.querySelectorAll('.bossy').forEach(n => n.hidden = !boss());
+  document.querySelectorAll('.cash').forEach(n => n.hidden = !cash());
   const badge = (k, n) => { const b = $('ct-' + k); b.textContent = n; b.hidden = !n; };
   greet(); badge('inquiries', D.inquiries.filter(q => !q.cleared).length); badge('replies', D.log.filter(owed).length); badge('tasks', openTasks().filter(t => t.owner_id === D.me.id).length);
   $('drv').hidden = !D.drive; if (D.drive) $('drv').href = D.drive;
@@ -116,7 +117,7 @@ function draw() {
   sel('nc', opts(cs.map(c => [c.id, c.name]), S.nc, 'All clients')); badge('files', boss() ? D.files.filter(f => ['Sent','Opened'].includes(f.sign?.status)).length : 0);
   const nq = S.nq.toLowerCase(); put('nlist', D.files.filter(f => (!+S.nc || f.client_id === +S.nc) && (!S.ns || (S.ns === 'wait' ? ['Sent','Opened','Expired'].includes(f.sign?.status) : f.sign?.status === S.ns)) && (!nq || [f.name, f.label, client(f.client_id)?.name, f.sign?.name].join(' ').toLowerCase().includes(nq))).slice(0, 300).map(f => fileRow(f)).join(''), D.files.length ? 'No file matches that.' : 'No files yet. Add a contract or a signed document.');
   put('tlist', TS.map(x => { const l = tk.filter(t => t.status === x); return `<div><h3>${x} <span>${l.length}</span></h3>${l.map(card).join('') || '<p class="empty">None</p>'}</div>`; }).join(''), '');
-  if (boss()) put('plist', D.people.map(p => `<div class="row"><div><p>${av(p.id, 'sm')}<b>${esc(p.name)}</b> <span class="pill">${p.role === 'owner' ? 'Owner' : p.role === 'manager' ? 'Admin' : 'Staff'}</span> ${p.off ? '<span class="bad small">Switched off</span>' : p.pending ? '<span class="mut small">Invited, has not set a password yet</span>' : ''}</p><p class="small mut">${esc(p.email)}</p><p class="small">${p.role !== 'staff' ? 'Sees every client. ' : ''}${p.clients.map(client).filter(Boolean).map(c => esc(c.name)).join(', ') || (p.role === 'staff' ? 'No clients assigned yet' : '')}</p></div><div class="act">${p.role === 'owner' || !isOwner() ? '' : (p.pending && !p.off ? `<button data-do="invite" data-id="${p.id}">Resend invitation</button>` : '') + `<button data-open="person" data-id="${p.id}">Change access</button><button data-do="${p.off ? 'on' : 'off'}" data-id="${p.id}">${p.off ? 'Switch back on' : 'Switch off'}</button>`}</div></div>`).join(''), '');
+  if (boss()) put('plist', D.people.map(p => `<div class="row"><div><p>${av(p.id, 'sm')}<b>${esc(p.name)}</b> <span class="pill">${p.role === 'owner' ? 'Owner' : p.role === 'accounts' ? 'Account admin' : p.role === 'manager' ? 'Admin' : 'Staff'}</span> ${p.off ? '<span class="bad small">Switched off</span>' : p.pending ? '<span class="mut small">Invited, has not set a password yet</span>' : ''}</p><p class="small mut">${esc(p.email)}</p><p class="small">${p.role !== 'staff' ? 'Sees every client. ' : ''}${p.clients.map(client).filter(Boolean).map(c => esc(c.name)).join(', ') || (p.role === 'staff' ? 'No clients assigned yet' : '')}</p></div><div class="act">${p.role === 'owner' || !isOwner() ? '' : (p.pending && !p.off ? `<button data-do="invite" data-id="${p.id}">Resend invitation</button>` : '') + `<button data-open="person" data-id="${p.id}">Change access</button><button data-do="${p.off ? 'on' : 'off'}" data-id="${p.id}">${p.off ? 'Switch back on' : 'Switch off'}</button>`}</div></div>`).join(''), '');
   faces();
 }
 async function loadHist() {
@@ -132,7 +133,7 @@ function drawHist() {
 /* ---- time: owner and admins ---- */
 const hm = s => { const m = Math.round(s / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60 ? m % 60 + ' min' : ''); };
 async function loadTime() {
-  if (!D || !boss() || S.view !== 'time') return;
+  if (!D || !cash() || S.view !== 'time') return;
   let t; try { t = await api('time'); } catch (e) { return say(e.message); }
   const open = new Set([...$('times').querySelectorAll('details[open]')].map(n => n.dataset.rec));
   const at = (s, tz) => new Date(s.replace(' ', 'T') + 'Z').toLocaleTimeString('en-CA', { hour:'numeric', minute:'2-digit', timeZone:tz });
@@ -191,7 +192,7 @@ const F = {
   task:[['title','What needs doing','text',1],['client_id','Client','client'],['owner_id','Assign to','owner'],['due','Due date','date'],['status','Status',TS],['area','Type of work',AREAS],['link','Google Drive or other link','url',1],['details','Details','area',1]],
   inquiry:[['name','Who is it from?','text'],['source','Where it came from',SRC],['email','Email','text'],['phone','Phone','text'],['owner_id','Assign to','anyone',1],['body','What they asked','area',1]],
   team:[], main:[],
-  person:[['name','Name','text'],['email','Work email','email'],['role','Role',[['staff','Staff: assigned clients only'],['manager','Admin: every client, time, and Accounts with salaries']],1]] };
+  person:[['name','Name','text'],['email','Work email','email'],['role','Role',[['staff','Staff: assigned clients only'],['manager','Admin: every client, and assigning people'],['accounts','Account admin: also salaries, accounts and time']],1]] };
 const COL = { client:'clients', log:'log', task:'tasks', person:'people', inquiry:'inquiries' };
 function show(d) {
   if (d.type === 'money') { dlg = d; return showMoney(d); }
@@ -232,7 +233,7 @@ function show(d) {
       return `<label${full ? ' class="full"' : ''}>${l}${c}</label>`;
     }).join('') + (d.type === 'person' ? `<fieldset class="pick" id="pick"><legend>Clients they can see</legend>${D.clients.map(c => `<label><input type="checkbox" value="${c.id}"${old?.clients.includes(c.id) ? ' checked' : ''}>${esc(c.name)}</label>`).join('') || 'No clients yet.'}</fieldset>` : '')
       + `</form><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">${d.type === 'person' && !old ? 'Add and send invitation' : 'Save'}</button>${old && d.type !== 'person' && (d.type === 'client' ? isOwner() : d.type === 'inquiry' ? boss() : boss() || old.user_id === D.me.id) ? '<button class="txt bad" id="del">Delete</button>' : ''}</div>`;
-    const role = () => { if ($('pick')) $('pick').hidden = $('f-role').value === 'manager'; }; role(); $('f-role')?.addEventListener('change', role);
+    const role = () => { if ($('pick')) $('pick').hidden = $('f-role').value !== 'staff'; }; role(); $('f-role')?.addEventListener('change', role);
     if (d.type === 'task') $('f-client_id').addEventListener('change', e => { const c = +e.target.value, was = $('f-owner_id').value; $('f-owner_id').innerHTML = opts(pOpts(p => boss() || sees(p, c), true), was, 'No one assigned yet'); });
   }
   if (!$('dlg').open) $('dlg').showModal();
@@ -353,7 +354,7 @@ function totals() {
   return o;
 }
 async function loadBooks(y) {
-  if (!D || !boss() || S.view !== 'accounts') return;
+  if (!D || !cash() || S.view !== 'accounts') return;
   if (y) Bk.year = y;
   try { K = await api('books' + (Bk.year ? '?year=' + Bk.year : '')); Bk.year = K.year; drawBooks(); } catch (e) { say(e.message); }
 }

@@ -1,5 +1,5 @@
 <?php
-/** Each person's own touches (name, colour, photos), and time on the dashboard for the owner and admins. */
+/** Each person's own touches (name, colour, photos), and time on the dashboard for the owner and account admins. */
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 /** What to call someone in a greeting. */
@@ -11,7 +11,7 @@ function s2s_call( $id ) {
 
 add_action( 'rest_api_init', function () {
 	$any  = function () { return '' !== s2s_role( get_current_user_id() ); };
-	$boss = function () { return s2s_sees_all( get_current_user_id() ); };
+	$boss = function () { return s2s_sees_money( get_current_user_id() ); };
 	$r    = function ( $path, $method, $cb, $perm ) { register_rest_route( 's2s/v1', $path, array( 'methods' => $method, 'callback' => $cb, 'permission_callback' => $perm ) ); };
 	$r( '/me', 'POST', 's2s_api_me', $any );
 	$r( '/me/photo/(?P<kind>face|cover)', 'POST', 's2s_api_photo_save', $any );

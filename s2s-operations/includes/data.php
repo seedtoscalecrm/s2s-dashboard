@@ -266,6 +266,11 @@ function s2s_role( $user_id ) {
 }
 function s2s_sees_all( $user_id ) { return in_array( s2s_role( $user_id ), array( 'owner', 'manager' ), true ); }
 
+/** Accounts, salaries and everyone's hours: the owner, and admins the owner has made account admins. */
+function s2s_sees_money( $user_id ) { $r = s2s_role( $user_id ); return 'owner' === $r || ( 'manager' === $r && '1' === (string) get_user_meta( (int) $user_id, 's2s_money', true ) ); }
+/** The role as shown to people. */
+function s2s_shown_role( $user_id ) { $r = s2s_role( $user_id ); return 'manager' === $r && s2s_sees_money( $user_id ) ? 'accounts' : $r; }
+
 function s2s_client_ids( $user_id ) {
 	global $wpdb;
 	return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( 'SELECT client_id FROM ' . s2s_t( 'access' ) . ' WHERE user_id = %d', $user_id ) ) );
