@@ -85,6 +85,7 @@ function s2s_api_state() {
 			$p['pending'] = 'owner' !== $role && ! get_user_meta( $u->ID, 's2s_joined', true );
 			$p['clients'] = s2s_client_ids( $u->ID );
 		}
+		if ( $me === s2s_owner_id() ) { $p['pass_at'] = (string) get_user_meta( $u->ID, 's2s_pass_at', true ); $p['reset'] = (string) get_user_meta( $u->ID, 's2s_reset', true ); }
 		$people[] = $p;
 	}
 	$clients = $num( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( 'clients' ) . $inc . ' ORDER BY name' ), array( 'id', 'lead_id' ) );
@@ -337,7 +338,9 @@ function s2s_api_person( $q ) {
 	return array( 'id' => $id );
 }
 function s2s_invite( $u ) {
+	$GLOBALS['s2s_own_link'] = true;
 	$key = get_password_reset_key( $u );
+	$GLOBALS['s2s_own_link'] = false;
 	if ( is_wp_error( $key ) ) { return s2s_err( 'The invitation could not be created. Try again.' ); }
 	$link = network_site_url( 'wp-login.php?action=rp&key=' . $key . '&login=' . rawurlencode( $u->user_login ), 'login' );
 	$sent = wp_mail( $u->user_email, 'Your S2S Operations Centre login', 'Hi ' . strtok( $u->display_name, ' ' ) . ",\n\n" . s2s_name( s2s_owner_id() ) . " has set up your login for the S2S Operations Centre, where we keep track of our clients.\n\nSet your own password here. The link works once and expires in 48 hours:\n" . $link . "\n\nThen sign in at " . home_url( '/' ) . " with this email address. Each time you sign in, we'll email you a short code to enter.\n\nPlease don't share your password with anyone, including the team.\n\nS2S Growth" );

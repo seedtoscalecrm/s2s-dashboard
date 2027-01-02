@@ -139,4 +139,3 @@ add_action( 'wp_login', function ( $login, $user ) {
 }, 1, 2 );
 add_action( 'two_factor_user_authenticated', function ( $user ) { s2s_audit( 'Signed in with two steps', $user->ID ); } );
 add_action( 'wp_logout', function ( $id = 0 ) { if ( $id && '' !== s2s_role( $id ) ) { s2s_audit( 'Signed out', (int) $id ); } } );
-add_action( 'after_password_reset', function ( $user ) { s2s_audit( 'Set a new password', $user->ID ); } );
