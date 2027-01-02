@@ -63,3 +63,4 @@ body.s2s-me a:not(.button,.s2s-back){color:var(--g)}
 body.s2s-me :is(input[type=checkbox],input[type=radio]):checked{background-color:var(--g);border-color:var(--g)}
 .login .button:not(.button-primary,.wp-hide-pw){display:block;width:100%;margin:12px 0 0!important;background:#fff!important;border:1px solid var(--ink)!important;border-radius:4px!important;min-height:48px!important;font:600 15px/1.3 Schibsted,sans-serif!important;color:var(--ink)!important;box-shadow:none!important}
 .login form p{font-size:15px;line-height:1.5}
+body.s2s-me #wpwrap>:not(#wpcontent):not(script):not(style):not(#wp-auth-check-wrap){display:none!important}
