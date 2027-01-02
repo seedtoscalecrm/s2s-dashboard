@@ -25,11 +25,11 @@ function s2s_ops_activate() {
 
 /** Uploading a newer version does not run activation, so tables are brought up to date here, once. */
 add_action( 'init', function () {
-	if ( (int) get_option( 's2s_db' ) >= 7 || ! get_option( 's2s_owner' ) ) { return; }
+	if ( (int) get_option( 's2s_db' ) >= 8 || ! get_option( 's2s_owner' ) ) { return; }
 	if ( (int) get_option( 's2s_db_lock' ) && time() - (int) get_option( 's2s_db_lock' ) > 300 ) { delete_option( 's2s_db_lock' ); }
 	if ( ! add_option( 's2s_db_lock', time(), '', false ) ) { return; }
 	s2s_ops_tables();
-	if ( (int) get_option( 's2s_db' ) >= 7 ) { s2s_add_own_brands(); }
+	if ( (int) get_option( 's2s_db' ) >= 8 ) { s2s_add_own_brands(); }
 	delete_option( 's2s_db_lock' );
 }, 0 );
 
@@ -49,6 +49,7 @@ function s2s_ops_tables() {
 	global $wpdb;
 	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 	$c = $wpdb->get_charset_collate();
+	s2s_bd_table( $c );
 	dbDelta( "CREATE TABLE " . s2s_t( 'clients' ) . " (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   name varchar(200) NOT NULL,
@@ -263,7 +264,7 @@ function s2s_ops_tables() {
   PRIMARY KEY  (id),
   KEY file_id (file_id)
 ) $c;" );
-	foreach ( array( 'invoices' => 'parts', 'files' => 'data', 'signs' => 'cert', 'money' => 'use_pct', 'receipts' => 'data', 'clients' => 'link', 'tasks' => 'cleared', 'inquiries' => 'cleared', 'history' => 'action', 'days' => 'seconds', 'photos' => 'data' ) as $t => $col ) {
+	foreach ( array( 'invoices' => 'parts', 'files' => 'data', 'signs' => 'cert', 'money' => 'use_pct', 'receipts' => 'data', 'clients' => 'link', 'tasks' => 'cleared', 'inquiries' => 'cleared', 'history' => 'action', 'days' => 'seconds', 'photos' => 'data', 'bd' => 'touched' ) as $t => $col ) {
 		if ( ! in_array( $col, (array) $wpdb->get_col( 'SHOW COLUMNS FROM ' . s2s_t( $t ) ), true ) ) { return; } // Try again on the next visit.
 	}
 	if ( (int) get_option( 's2s_db' ) < 3 ) { // Anything cleared before history existed is listed without a name.
@@ -271,7 +272,7 @@ function s2s_ops_tables() {
 			foreach ( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( $t ) . ' WHERE cleared = 1' ) as $row ) { s2s_history( $t, $row, 'Cleared', 0, $row->updated_at ); }
 		}
 	}
-	update_option( 's2s_db', 7 );
+	update_option( 's2s_db', 8 );
 }
 
 /** The one owner account. 0 only if that account no longer exists. */
@@ -316,6 +317,7 @@ function s2s_can_inquiry( $user_id, $q ) {
 function s2s_can_task( $user_id, $t ) {
 	if ( s2s_sees_all( $user_id ) ) { return true; }
 	if ( 'staff' !== s2s_role( $user_id ) ) { return false; }
+	if ( 'Business development' === $t->area && ! (int) $t->client_id && s2s_sees_bd( $user_id ) ) { return true; }
 	return (int) $t->client_id ? s2s_can_client( $user_id, $t->client_id ) : in_array( (int) $user_id, array( (int) $t->owner_id, (int) $t->user_id ), true );
 }
 

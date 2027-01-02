@@ -71,6 +71,7 @@ function s2s_api_state() {
 		foreach ( $rows as $r ) { foreach ( $ints as $k ) { $r->$k = (int) $r->$k; } }
 		return $rows;
 	};
+	$bd     = s2s_sees_bd( $me );
 	$access = array();
 	foreach ( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( 'access' ) ) as $a ) { $access[ (int) $a->client_id ][] = (int) $a->user_id; }
 	$shots  = array();
@@ -84,6 +85,7 @@ function s2s_api_state() {
 			$p['email']   = $u->user_email;
 			$p['pending'] = 'owner' !== $role && ! get_user_meta( $u->ID, 's2s_joined', true );
 			$p['clients'] = s2s_client_ids( $u->ID );
+			$p['bd']      = $off ? '1' === (string) get_user_meta( $u->ID, 's2s_bd', true ) : s2s_sees_bd( $u->ID );
 		}
 		if ( $me === s2s_owner_id() ) { $p['pass_at'] = (string) get_user_meta( $u->ID, 's2s_pass_at', true ); $p['reset'] = (string) get_user_meta( $u->ID, 's2s_reset', true ); }
 		$people[] = $p;
@@ -93,12 +95,12 @@ function s2s_api_state() {
 	$tasks = $num( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( 'tasks' ) . " WHERE status <> 'Done' ORDER BY id" ), array( 'id', 'client_id', 'owner_id', 'user_id', 'cleared' ) );
 	$done  = $num( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( 'tasks' ) . " WHERE status = 'Done' ORDER BY updated_at DESC LIMIT 1000" ), array( 'id', 'client_id', 'owner_id', 'user_id', 'cleared' ) );
 	return array(
-		'me'       => array( 'id' => $me, 'role' => s2s_shown_role( $me ), 'name' => s2s_name( $me ), 'call' => s2s_call( $me ), 'theme' => (string) get_user_meta( $me, 's2s_theme', true ), 'cover' => $shots[ $me ]['cover'] ?? '' ),
+		'me'       => array( 'id' => $me, 'role' => s2s_shown_role( $me ), 'bd' => $bd, 'name' => s2s_name( $me ), 'call' => s2s_call( $me ), 'theme' => (string) get_user_meta( $me, 's2s_theme', true ), 'cover' => $shots[ $me ]['cover'] ?? '' ),
 		'people'   => $people,
 		'clients'  => $clients,
 		'log'      => $num( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( 'log' ) . $in . ' ORDER BY day DESC, id DESC LIMIT 3000' ), array( 'id', 'client_id', 'user_id', 'needs_reply', 'answered' ) ),
-		'tasks'    => array_values( array_filter( array_merge( $tasks, $done ), function ( $t ) use ( $me, $all, $mine ) {
-			return $all || ( $t->client_id ? in_array( $t->client_id, $mine, true ) : in_array( $me, array( $t->owner_id, $t->user_id ), true ) );
+		'tasks'    => array_values( array_filter( array_merge( $tasks, $done ), function ( $t ) use ( $me, $all, $mine, $bd ) {
+			return $all || ( $t->client_id ? in_array( $t->client_id, $mine, true ) : in_array( $me, array( $t->owner_id, $t->user_id ), true ) || ( $bd && 'Business development' === $t->area ) );
 		} ) ),
 		'comments' => $num( $wpdb->get_results( 'SELECT * FROM ' . s2s_t( 'comments' ) . $in . ' ORDER BY id DESC LIMIT 3000' ), array( 'id', 'client_id', 'user_id' ) ),
 		'inquiries' => $num( $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . s2s_t( 'inquiries' ) . ' WHERE %d = 1 OR owner_id = %d OR user_id = %d ORDER BY cleared, id DESC LIMIT 1000', $all ? 1 : 0, $me, $me ) ), array( 'id', 'owner_id', 'user_id', 'cleared' ) ),
@@ -289,6 +291,24 @@ function s2s_api_person( $q ) {
 	$cash  = 'accounts' === ( $in['role'] ?? '' );
 	$label = array( 's2s_manager' => $cash ? 'an account admin' : 'an admin', 's2s_staff' => 'staff' )[ $role ?: 's2s_staff' ];
 	$first = null;
+	$moved = false;
+	if ( $id && isset( $in['email'] ) ) { // A wrong address: everything we send, sign-in codes included, goes to the new one.
+		$u     = get_userdata( $id );
+		$email = sanitize_email( $in['email'] );
+		if ( ! is_email( $email ) ) { return s2s_err( 'Add a working email address.' ); }
+		if ( strtolower( $email ) !== strtolower( $u->user_email ) ) {
+			$taken = array_filter( array( (int) email_exists( $email ), (int) username_exists( $email ) ), function ( $x ) use ( $id ) { return $x && $x !== $id; } );
+			if ( $taken ) { return s2s_err( 'Someone already uses that email here.' ); }
+			add_filter( 'send_email_change_email', '__return_false' );
+			$ok = wp_update_user( array( 'ID' => $id, 'user_email' => $email ) );
+			if ( is_wp_error( $ok ) ) { return s2s_err( $ok->get_error_message() ); }
+			WP_Session_Tokens::get_instance( $id )->destroy_all();
+			$wpdb->update( $wpdb->users, array( 'user_activation_key' => '' ), array( 'ID' => $id ) ); // Links sent to the old address stop working.
+			clean_user_cache( $id );
+			s2s_audit( 'Changed the email for ' . s2s_name( $id ) . ' from ' . $u->user_email . ' to ' . $email );
+			$moved = true;
+		}
+	}
 	if ( ! $id ) {
 		if ( ! s2s_two_step_on() || ! class_exists( 'Two_Factor_Core' ) ) { return s2s_err( 'Turn on two-step sign-in under Security before you add staff.' ); }
 		$name  = s2s_line( $in['name'] ?? '', 100 );
@@ -319,6 +339,10 @@ function s2s_api_person( $q ) {
 			s2s_audit( 'Removed ' . s2s_name( $id ) . ' from ' . ( s2s_row( 'clients', $c )->name ?? 'a deleted client' ) );
 		}
 	}
+	if ( isset( $in['bd'] ) && (bool) $in['bd'] !== ( '1' === (string) get_user_meta( $id, 's2s_bd', true ) ) ) {
+		if ( $in['bd'] ) { update_user_meta( $id, 's2s_bd', '1' ); } else { delete_user_meta( $id, 's2s_bd' ); }
+		s2s_audit( ( $in['bd'] ? 'Opened' : 'Closed' ) . ' Business development for ' . s2s_name( $id ) );
+	}
 	if ( isset( $in['off'] ) ) {
 		if ( $in['off'] ) {
 			update_user_meta( $id, 's2s_off', 1 );
@@ -334,6 +358,10 @@ function s2s_api_person( $q ) {
 	if ( $first ) {
 		$sent = s2s_invite( get_userdata( $id ) );
 		return array( 'id' => $id, 'invited' => ! is_wp_error( $sent ) );
+	}
+	if ( $moved && '' !== s2s_role( $id ) && ! get_user_meta( $id, 's2s_joined', true ) ) {
+		$sent = s2s_invite( get_userdata( $id ) );
+		return array( 'id' => $id, 'again' => ! is_wp_error( $sent ) );
 	}
 	return array( 'id' => $id );
 }
@@ -458,7 +486,7 @@ function s2s_api_history() {
 	global $wpdb;
 	$me   = get_current_user_id();
 	$mine = s2s_client_ids( $me );
-	$w    = s2s_sees_all( $me ) ? ( s2s_sees_money( $me ) ? '1 = 1' : "kind <> 'money' AND NOT (kind = 'files' AND client_id = 0)" ) : "kind NOT IN ('money', 'files') AND (" . $wpdb->prepare( 'user_id = %d', $me ) . ( $mine ? ' OR client_id IN (' . implode( ',', $mine ) . ')' : '' ) . ')';
+	$w    = s2s_sees_all( $me ) ? ( s2s_sees_money( $me ) ? '1 = 1' : "kind <> 'money' AND NOT (kind = 'files' AND client_id = 0)" ) : "kind NOT IN ('money', 'files') AND (" . $wpdb->prepare( 'user_id = %d', $me ) . ( s2s_sees_bd( $me ) ? " OR kind = 'bd'" : '' ) . ( $mine ? ' OR client_id IN (' . implode( ',', $mine ) . ')' : '' ) . ')';
 	$rows = $wpdb->get_results( 'SELECT * FROM ' . s2s_t( 'history' ) . " WHERE $w ORDER BY created_at DESC, id DESC LIMIT 2000" );
 	$off  = array();
 	foreach ( array( 'tasks', 'inquiries' ) as $t ) { $off[ $t ] = array_flip( $wpdb->get_col( 'SELECT id FROM ' . s2s_t( $t ) . ' WHERE cleared = 1' ) ); }
@@ -477,7 +505,7 @@ function s2s_api_history() {
 function s2s_api_backup() {
 	global $wpdb;
 	$out = array( 'format' => 's2s-backup-1', 'made' => s2s_now(), 'people' => array_map( function ( $u ) { return array( 'id' => $u->ID, 'name' => $u->display_name, 'email' => $u->user_email, 'role' => s2s_role( $u->ID ) ?: 'switched off' ); }, s2s_people() ) );
-	foreach ( array( 'clients', 'log', 'tasks', 'comments', 'inquiries', 'access', 'history', 'audit', 'days', 'money', 'invoices' ) as $t ) { $out[ $t ] = $wpdb->get_results( 'SELECT * FROM ' . s2s_t( $t ) ); }
+	foreach ( array( 'clients', 'log', 'tasks', 'comments', 'inquiries', 'access', 'history', 'audit', 'days', 'money', 'invoices', 'bd' ) as $t ) { $out[ $t ] = $wpdb->get_results( 'SELECT * FROM ' . s2s_t( $t ) ); }
 	$out['files'] = $wpdb->get_results( 'SELECT id, client_id, name, label, private, bytes, hash, user_id, created_at FROM ' . s2s_t( 'files' ) );
 	$out['signs'] = $wpdb->get_results( 'SELECT id, file_id, name, email, status, hash, ours, user_id, created_at, opened_at, signed_at, signed_name, ip, agent FROM ' . s2s_t( 'signs' ) );
 	$out['receipts'] = $wpdb->get_results( 'SELECT id, money_id, name, bytes, user_id, created_at FROM ' . s2s_t( 'receipts' ) );

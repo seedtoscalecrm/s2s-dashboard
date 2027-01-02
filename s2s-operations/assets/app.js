@@ -5,7 +5,7 @@ const $ = i => document.getElementById(i);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const STAGES = [['Active','active'],['Prospect','prospect'],['On hold','hold'],['Past','past'],['To confirm','confirm']];
 const TS = ['To do','Doing','Waiting on client','Done'], CH = ['Email','Call','WhatsApp','Meeting','Social message','Other'];
-const VIEWS = ['today','clients','prospects','replies','files','tasks','inquiries','history','team','time','accounts','security'];
+const VIEWS = ['today','clients','prospects','replies','files','tasks','inquiries','bd','history','team','time','accounts','security'];
 let D = null, sec = null, dlg = null, raw = '';
 const S = { view:'today', q:'', pq:'', stage:'', lead:0, kind:'', client:0, owner:'', area:'', cleared:'', nq:'', nc:0, ns:'', hq:'', ha:'', hw:'' };
 let H = [];
@@ -84,11 +84,12 @@ const say = t => { $('note').textContent = t || ''; $('note').hidden = !t; };
 /* ---- drawing ---- */
 function draw() {
   if (!D) return;
-  if (!isOwner() && S.view === 'security' || !boss() && S.view === 'team' || !cash() && ['time','accounts'].includes(S.view)) S.view = 'today';
+  if (!isOwner() && S.view === 'security' || !boss() && S.view === 'team' || !D.me.bd && S.view === 'bd' || !cash() && ['time','accounts'].includes(S.view)) S.view = 'today';
   VIEWS.forEach(v => $('v-' + v).hidden = v !== S.view);
   document.querySelectorAll('nav a[href]').forEach(a => a.hash === '#' + S.view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.querySelectorAll('.own').forEach(n => n.hidden = !isOwner());
   document.querySelectorAll('.bossy').forEach(n => n.hidden = !boss());
+  document.querySelectorAll('.bds').forEach(n => n.hidden = !D.me.bd);
   document.querySelectorAll('.cash').forEach(n => n.hidden = !cash());
   const badge = (k, n) => { const b = $('ct-' + k); b.textContent = n; b.hidden = !n; };
   greet(); badge('inquiries', D.inquiries.filter(q => !q.cleared).length); badge('replies', D.log.filter(owed).length); badge('tasks', openTasks().filter(t => t.owner_id === D.me.id).length);
@@ -117,14 +118,14 @@ function draw() {
   $('tfile').hidden = !cash(); sel('nc', opts([...(cash() ? [[-1, 'Staff contracts']] : []), ...cs.map(c => [c.id, c.name])], S.nc, 'Everything')); badge('files', boss() ? D.files.filter(f => ['Sent','Opened'].includes(f.sign?.status)).length : 0);
   const nq = S.nq.toLowerCase(); put('nlist', D.files.filter(f => (!+S.nc || f.client_id === Math.max(0, +S.nc)) && (!S.ns || (S.ns === 'wait' ? ['Sent','Opened','Expired'].includes(f.sign?.status) : f.sign?.status === S.ns)) && (!nq || [f.name, f.label, client(f.client_id)?.name, f.sign?.name].join(' ').toLowerCase().includes(nq))).slice(0, 300).map(f => fileRow(f)).join(''), D.files.length ? 'No file matches that.' : 'No files yet. Add a contract or a signed document.');
   put('tlist', TS.map(x => { const l = tk.filter(t => t.status === x); return `<div><h3>${x} <span>${l.length}</span></h3>${l.map(card).join('') || '<p class="empty">None</p>'}</div>`; }).join(''), '');
-  if (boss()) put('plist', D.people.map(p => `<div class="row"><div><p>${av(p.id, 'sm')}<b>${esc(p.name)}</b> <span class="pill">${p.role === 'owner' ? 'Owner' : p.role === 'accounts' ? 'Account admin' : p.role === 'manager' ? 'Admin' : 'Staff'}</span> ${p.off ? '<span class="bad small">Switched off</span>' : p.pending ? '<span class="mut small">Invited, has not set a password yet</span>' : ''}</p><p class="small mut">${esc(p.email)}</p><p class="small">${p.role !== 'staff' ? 'Sees every client. ' : ''}${p.clients.map(client).filter(Boolean).map(c => esc(c.name)).join(', ') || (p.role === 'staff' ? 'No clients assigned yet' : '')}</p>${isOwner() && p.reset && !p.pending && !p.off ? `<p class="small"><span class="pill hold">Reset link sent ${when(p.reset)}, not used yet</span></p>` : isOwner() && p.pass_at ? `<p class="small mut">Password last changed ${when(p.pass_at)}</p>` : ''}</div><div class="act">${p.role === 'owner' || !isOwner() ? '' : (p.pending && !p.off ? `<button data-do="invite" data-id="${p.id}">Resend invitation</button>` : '') + (!p.pending && !p.off ? `<button data-do="reset" data-id="${p.id}">Send password reset</button>` : '') + `<button data-open="person" data-id="${p.id}">Change access</button><button data-do="${p.off ? 'on' : 'off'}" data-id="${p.id}">${p.off ? 'Switch back on' : 'Switch off'}</button>`}</div></div>`).join(''), '');
+  if (boss()) put('plist', D.people.map(p => `<div class="row"><div><p>${av(p.id, 'sm')}<b>${esc(p.name)}</b> <span class="pill">${p.role === 'owner' ? 'Owner' : p.role === 'accounts' ? 'Account admin' : p.role === 'manager' ? 'Admin' : 'Staff'}</span> ${p.off ? '<span class="bad small">Switched off</span>' : p.pending ? '<span class="mut small">Invited, has not set a password yet. If nothing came, check the address below.</span>' : ''}</p><p class="small mut">${esc(p.email)}</p><p class="small">${p.role !== 'staff' ? 'Sees every client. ' : ''}${p.bd && p.role === 'staff' ? 'Sees Business development. ' : ''}${p.clients.map(client).filter(Boolean).map(c => esc(c.name)).join(', ') || (p.role === 'staff' ? 'No clients assigned yet' : '')}</p>${isOwner() && p.reset && !p.pending && !p.off ? `<p class="small"><span class="pill hold">Reset link sent ${when(p.reset)}, not used yet</span></p>` : isOwner() && p.pass_at ? `<p class="small mut">Password last changed ${when(p.pass_at)}</p>` : ''}</div><div class="act">${p.role === 'owner' || !isOwner() ? '' : (p.pending && !p.off ? `<button data-do="invite" data-id="${p.id}">Resend invitation</button>` : '') + (!p.pending && !p.off ? `<button data-do="reset" data-id="${p.id}">Send password reset</button>` : '') + `<button data-open="person" data-id="${p.id}">Change access</button><button data-do="${p.off ? 'on' : 'off'}" data-id="${p.id}">${p.off ? 'Switch back on' : 'Switch off'}</button>`}</div></div>`).join(''), '');
   faces();
 }
 async function loadHist() {
   if (!D || S.view !== 'history') return;
   try { H = await api('history'); drawHist(); } catch (e) { say(e.message); }
 }
-const KIND = { tasks:'Task', inquiries:'Inquiry', log:'Reply or update', comments:'Comment', clients:'Client', money:'Accounts', files:'File' };
+const KIND = { tasks:'Task', inquiries:'Inquiry', log:'Reply or update', comments:'Comment', clients:'Client', money:'Accounts', files:'File', bd:'Business development' };
 function drawHist() {
   sel('hw', opts([...new Map(H.map(h => [h.user_id, h.who]))], S.hw, 'Anyone'));
   const q = S.hq.toLowerCase(), r = H.filter(h => (!S.ha || h.action === S.ha) && (S.hw === '' || h.user_id === +S.hw) && (!q || [h.title, h.details, h.client, h.who].join(' ').toLowerCase().includes(q)));
@@ -203,6 +204,7 @@ function show(d) {
   if (d.type === 'file') { dlg = d; return showFile(d); }
   if (d.type === 'sign') { dlg = d; return showSign(d); }
   if (d.type === 'me') { dlg = d; return showMe(); }
+  if (d.type === 'bd') { dlg = d; return showBd(d); }
   const old = d.id ? (['view','team'].includes(d.type) ? D.clients : D[COL[d.type]]).find(x => x.id === d.id) : null;
   if (d.id && !old) { if (dlg) shut(); return; }
   dlg = d;
@@ -223,9 +225,9 @@ function show(d) {
     $('body').innerHTML = `<form class="f"><label class="full">Lead<select id="f-lead">${opts(pOpts(() => true, true), old.lead_id, 'Not set')}</select></label><fieldset class="pick" id="pick"><legend>Working on this client</legend>${D.people.filter(p => !p.off).map(p => `<label><input type="checkbox" value="${p.id}"${old.people.includes(p.id) ? ' checked' : ''}>${esc(p.name)}</label>`).join('')}</fieldset></form><p class="small mut">Anyone you add gets an email. Staff you untick can no longer see this client.</p><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">Save</button></div>`;
   } else {
     const v = { ...{ client:{ stage:'Prospect' }, log:{ client_id:d.c, kind:'reply', channel:'Email', day:iso() }, task:{ client_id:d.c, status:'To do' }, person:{ role:'staff' }, inquiry:{ source:'Website' } }[d.type], ...(d.pre || {}), ...(old || {}) };
-    if (d.type === 'task' && !old) v.area = d.c ? 'Client work' : 'Other';
+    if (d.type === 'task' && !old) v.area = d.area || (d.c ? 'Client work' : 'Other');
     $('dt').textContent = d.type === 'person' ? (old ? 'Change access for ' + old.name : 'Add staff') : (old ? 'Edit ' : d.type === 'log' ? 'Log a ' : 'Add ') + { client:'client', log: old ? 'entry' : 'reply or update', task:'task', inquiry:'inquiry' }[d.type];
-    const fields = F[d.type].filter(f => !(d.type === 'client' && f[0] === 'lead_id' && !boss()) && !(d.type === 'person' && old && f[0] !== 'role'));
+    const fields = F[d.type].filter(f => !(d.type === 'client' && f[0] === 'lead_id' && !boss()) && !(d.type === 'person' && old && f[0] === 'name'));
     $('body').innerHTML = '<form class="f" novalidate>' + fields.map(([k, l, t, full]) => {
       const id = 'f-' + k, x = v[k] ?? '';
       if (t === 'check') return `<label class="ck full"><input type="checkbox" id="${id}"${x ? ' checked' : ''}>${l}</label>`;
@@ -235,9 +237,9 @@ function show(d) {
         : t === 'owner' ? `<select id="${id}">${opts(pOpts(p => boss() || p.id === x || sees(p, v.client_id), true), x, 'No one assigned yet')}</select>`
         : t === 'client' ? `<select id="${id}"${d.type === 'log' && old ? ' disabled' : ''}>${opts(D.clients.map(c => [c.id, c.name]), x, d.type === 'task' ? 'S2S internal' : 'Choose a client')}</select>` : `<input id="${id}" type="${t}" value="${esc(x)}"${t === 'email' ? ' autocomplete="off"' : ''}>`;
       return `<label${full ? ' class="full"' : ''}>${l}${c}</label>`;
-    }).join('') + (d.type === 'person' ? `<fieldset class="pick" id="pick"><legend>Clients they can see</legend>${D.clients.map(c => `<label><input type="checkbox" value="${c.id}"${old?.clients.includes(c.id) ? ' checked' : ''}>${esc(c.name)}</label>`).join('') || 'No clients yet.'}</fieldset>` : '')
+    }).join('') + (d.type === 'person' ? `<fieldset class="pick" id="pick"><legend>Clients they can see</legend>${D.clients.map(c => `<label><input type="checkbox" value="${c.id}"${old?.clients.includes(c.id) ? ' checked' : ''}>${esc(c.name)}</label>`).join('') || 'No clients yet.'}</fieldset><label class="ck full" id="w-bd"><input type="checkbox" id="p-bd"${old?.bd ? ' checked' : ''}>Can see Business development: RFPs, leads and BD tasks</label>` : '')
       + `</form><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">${d.type === 'person' && !old ? 'Add and send invitation' : 'Save'}</button>${old && d.type !== 'person' && (d.type === 'client' ? isOwner() : d.type === 'inquiry' ? boss() : boss() || old.user_id === D.me.id) ? '<button class="txt bad" id="del">Delete</button>' : ''}</div>`;
-    const role = () => { if ($('pick')) $('pick').hidden = $('f-role').value !== 'staff'; }; role(); $('f-role')?.addEventListener('change', role);
+    const role = () => { if ($('pick')) $('pick').hidden = $('f-role').value !== 'staff'; if ($('w-bd')) $('w-bd').hidden = $('f-role').value !== 'staff'; }; role(); $('f-role')?.addEventListener('change', role);
     if (d.type === 'task') $('f-client_id').addEventListener('change', e => { const c = +e.target.value, was = $('f-owner_id').value; $('f-owner_id').innerHTML = opts(pOpts(p => boss() || sees(p, c), true), was, 'No one assigned yet'); });
   }
   if (!$('dlg').open) $('dlg').showModal();
@@ -254,19 +256,22 @@ async function save(b) {
   if (dlg.type === 'plan') return savePlan(b);
   if (dlg.type === 'file') return saveFile(b);
   if (dlg.type === 'sign') return sendSign(b);
+  if (dlg.type === 'bd') return saveBd(b);
   const d = dlg, v = {}, old = d.id && d.type !== 'team' ? D[COL[d.type]].find(x => x.id === d.id) : null;
   F[d.type].forEach(([k, , t]) => { const n = $('f-' + k); if (!n || n.disabled) return; const x = t === 'check' ? (n.checked ? 1 : 0) : /_id$/.test(k) ? +n.value : n.value.trim(); if (!old || x !== old[k]) v[k] = x; });
   if (d.type === 'team') { v.lead_id = +$('f-lead').value; v.people = [...$('pick').querySelectorAll('input:checked')].map(n => +n.value); }
   if (d.type === 'main') v.ids = [...$('pick').querySelectorAll('input:checked')].map(n => +n.value);
+  if (d.type === 'person' && v.role !== 'manager' && v.role !== 'accounts' && $('f-role').value === 'staff') v.bd = $('p-bd').checked ? 1 : 0;
   if (d.type === 'person') v.clients = [...$('pick').querySelectorAll('input:checked')].map(n => +n.value);
   const label = b.textContent; b.disabled = true; b.textContent = 'Saving…'; $('err').textContent = '';
   try {
     const r = Object.keys(v).length ? await api(d.type === 'main' ? 'main-clients' : d.type === 'team' ? 'clients/' + d.id + '/team' : COL[d.type] + (d.id ? '/' + d.id : ''), 'POST', v) : {};
     if (d.from) await api('inquiries/' + d.from, 'POST', { cleared:1 });
+    if (d.bd) { await api('bd/' + d.bd.id, 'POST', { status:d.bd.kind === 'lead' ? 'Now a prospect' : 'Won' }); await loadBd(); }
     await load().catch(() => {});
     if (dlg !== d) return;
     if (d.back && client(d.back)) show({ type:'view', id:d.back }); else shut();
-    if (r.told) say(r.told); if (d.type === 'person' && !d.id) say(r.invited ? 'Added. Their invitation is on its way.' : 'Added, but the invitation email did not send. Fix email sending, then select Resend invitation.');
+    if (r.told) say(r.told); if (r.again !== undefined) say(r.again ? 'Saved. A new login link is on its way to that address.' : 'Saved, but the login email did not send. Select Resend invitation.'); if (d.type === 'person' && !d.id) say(r.invited ? 'Added. Their invitation is on its way.' : 'Added, but the invitation email did not send. Fix email sending, then select Resend invitation.');
   } catch (e) { oops(e); b.disabled = false; b.textContent = label; }
 }
 const sure = (b, t) => b.dataset.sure ? true : (b.dataset.sure = 1, b.textContent = t, false);
@@ -621,16 +626,75 @@ Object.assign(acts, {
   zip: async () => { const r = await fetch(cfg.api + 'receipts-zip' + (cfg.api.includes('?') ? '&' : '?') + 'year=' + K.year, { credentials:'same-origin', headers:{ 'X-WP-Nonce':cfg.nonce } }); if (!r.ok) throw Error((await r.json().catch(() => null))?.message || 'The receipts could not be downloaded.'); give(await r.blob(), 'S2S receipts ' + K.year + '.zip'); return false; },
 });
 
+/* ---- business development ---- */
+let B = null, N = 60; const Bd = { tab:'applied', q:'', st:'' };
+const RST = ['Found','Need the document','Writing it','Ready to send','Applied','Won','Not chosen','Ruled out','Closed'], LST = ['New','Ready to email','Contacted','Replied','Interested','Call booked','Now a prospect','No reply','Do not contact'];
+const LOOK = RST.slice(0, 4), BPILL = { Applied:'prospect', Won:'active', 'Ready to send':'hold', 'Writing it':'hold', 'Need the document':'confirm', Replied:'hold', Interested:'active', 'Call booked':'active', 'Now a prospect':'active', Contacted:'prospect', 'Ready to email':'hold', 'Do not contact':'confirm' };
+const gone = r => r.due && diff(r.due) < 0, web = u => /^https?:\/\//i.test(u || '') ? `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">Open</a>` : '';
+const look = r => r.kind === 'rfp' && LOOK.includes(r.status) && !gone(r), bdTasks = () => openTasks().filter(t => t.area === 'Business development');
+const BT = [['applied','Applied',r => r.kind === 'rfp' && ['Applied','Won','Not chosen'].includes(r.status)],['look','RFPs to look at',look],['tasks','Tasks'],['leads','Leads',r => r.kind === 'lead'],['all','All RFPs',r => r.kind === 'rfp']];
+async function loadBd() {
+  if (!D?.me.bd || S.view !== 'bd') return;
+  try { B = await api('bd'); drawBd(); } catch (e) { say(e.message); }
+}
+const bdRow = r => { const rfp = r.kind === 'rfp', ap = ['Applied','Won','Not chosen'].includes(r.status);
+  const facts = [r.type && esc(r.type), r.place && esc(r.place), ap ? r.price && 'Our price: ' + esc(r.price) : r.budget && 'Budget: ' + esc(r.budget), rfp ? '' : [r.contact, r.email].filter(Boolean).map(esc).join(', ')].filter(Boolean).join(' · ');
+  const time = [r.sent_on && (rfp ? 'Sent ' : 'First emailed ') + nice(day(r.sent_on)), rfp && (ap ? r.due && 'Deadline ' + nice(day(r.due)) : LOOK.includes(r.status) ? (gone(r) ? '<span class="bad">Deadline passed, ' + nice(day(r.due)) + '</span>' : r.due ? due(r) : 'No deadline recorded') : r.due && 'Deadline ' + nice(day(r.due))), r.owner_id ? 'With ' + esc(who(r.owner_id)) : ''].filter(Boolean).join(' · ');
+  return `<div class="row"><div><p><b>${esc(r.name)}</b> <span class="pill ${BPILL[r.status] || ''}">${esc(r.status)}</span></p>${r.work ? `<p>${esc(r.work)}</p>` : ''}${facts ? `<p class="small mut">${facts}</p>` : ''}${time ? `<p class="small">${time}</p>` : ''}${r.reply ? `<p class="small"><b>They said:</b> ${esc(r.reply)}</p>` : ''}${r.next ? `<p class="small"><b>Next:</b> ${esc(r.next)}</p>` : ''}</div><div class="act">${web(r.link)}<button data-bd="${r.id}">Details</button></div></div>`; };
+function drawBd() {
+  if (!B || !D || S.view !== 'bd') return;
+  const ap = B.filter(r => r.status === 'Applied'), lk = B.filter(look), T = bdTasks(), ld = B.filter(r => r.kind === 'lead');
+  put('bdn', [['Applications sent', B.filter(BT[0][2]).length, ap.length + ' waiting for a decision'], ['RFPs to look at', lk.length, pl(lk.filter(r => r.due && diff(r.due) <= 7).length, 'deadline') + ' in the next 7 days'], ['Open tasks', T.length, pl(T.filter(t => t.due && diff(t.due) <= 7).length, 'task') + ' due in the next 7 days'], ['Leads', ld.length, ld.filter(r => r.sent_on).length + ' emailed, ' + ld.filter(r => ['Replied','Interested','Call booked','Now a prospect'].includes(r.status)).length + ' replied']].map(x => `<div><span>${x[0]}</span><b>${x[1]}</b><small>${x[2]}</small></div>`).join(''), '');
+  put('bdt', BT.map(([k, n]) => `<button data-bt="${k}"${Bd.tab === k ? ' aria-current="page"' : ''}>${n}</button>`).join(''), '');
+  const tab = BT.find(b => b[0] === Bd.tab); $('bdbar').hidden = Bd.tab === 'tasks';
+  if (Bd.tab === 'tasks') return put('bdl', T.map(t => `<div class="row"><div><p><b>${esc(t.title)}</b></p>${t.details ? `<p class="pre">${esc(t.details)}</p>` : ''}<p class="small mut">${t.owner_id ? 'With ' + esc(who(t.owner_id)) : 'No one assigned yet'}, ${t.status.toLowerCase()}</p><p class="small">${due(t)}</p></div><div class="act">${link(t.link)}<button data-do="done" data-id="${t.id}">Done</button><button class="txt small" data-open="task" data-id="${t.id}">Edit</button></div></div>`).join(''), 'No open business development tasks.');
+  const base = B.filter(tab[2]), q = Bd.q.toLowerCase();
+  sel('bds', opts((Bd.tab === 'leads' ? LST : RST).filter(x => base.some(r => r.status === x)).map(x => [x, x + ' (' + base.filter(r => r.status === x).length + ')']), Bd.st, 'Any status'));
+  const late = r => r.sent_on || '0', r = base.filter(r => (!Bd.st || r.status === Bd.st) && (!q || [r.name, r.work, r.place, r.type, r.contact, r.email, r.notes].join(' ').toLowerCase().includes(q)))
+    .sort((a, b) => Bd.tab === 'look' ? (a.due || '9').localeCompare(b.due || '9') : Bd.tab === 'applied' ? late(b).localeCompare(late(a)) : Bd.tab === 'leads' ? (b.reply ? 1 : 0) - (a.reply ? 1 : 0) || late(b).localeCompare(late(a)) || b.id - a.id : b.id - a.id);
+  put('bdl', r.slice(0, N).map(bdRow).join('') + (r.length > N ? `<p class="empty">Showing ${N} of ${r.length}. <button data-more="1">Show more</button></p>` : ''), base.length ? 'Nothing matches that.' : 'Nothing here yet.');
+}
+const BF = { rfp:[['name','Who is the RFP from?','text',1],['work','What they want','text',1],['status','Status',RST],['owner_id','Who is on it','bdp'],['due','Deadline','date'],['sent_on','Date we applied','date'],['price','Our price','text'],['budget','Their budget','text'],['type','Kind of work','text'],['place','Where they are','text'],['link','Link to the RFP','url',1],['how','How to apply','area',1],['reply','What they said back','area',1],['next','Next step','text',1],['notes','Notes','area',1]],
+  lead:[['name','Business','text',1],['work','What they need','area',1],['status','Status',LST],['owner_id','Who is on it','bdp'],['contact','Contact person','text'],['email','Email','text'],['type','Industry','text'],['place','Where they are','text'],['sent_on','First contacted','date'],['link','Link','url'],['reply','What they said','area',1],['next','Next step','text',1],['notes','Notes','area',1]] };
+function showBd(d) {
+  const old = d.id ? B.find(r => r.id === d.id) : null, k = old ? old.kind : d.k, v = old || { status:k === 'rfp' ? 'Found' : 'New' };
+  $('dt').textContent = old ? old.name : k === 'rfp' ? 'Add RFP' : 'Add lead';
+  $('body').innerHTML = `${old ? `<div class="foot">${web(old.link)}<button data-bdtask="${old.id}">Add task</button>${boss() && old.status !== 'Now a prospect' ? `<button data-bdcl="${old.id}">${k === 'lead' ? 'Make a prospect' : 'We won it: add as client'}</button>` : ''}</div>` : ''}<form class="f gap2" novalidate>` + BF[k].map(([f, l, t, full]) => `<label${full ? ' class="full"' : ''}>${l}${t === 'area' ? `<textarea class="low" id="b-${f}">${esc(v[f])}</textarea>` : Array.isArray(t) ? `<select id="b-${f}">${opts(t, v[f])}</select>` : t === 'bdp' ? `<select id="b-${f}">${opts(pOpts(p => p.role !== 'staff' || p.bd || p.id === D.me.id || p.id === v.owner_id, true), v.owner_id, 'No one yet')}</select>` : `<input id="b-${f}" type="${t}" value="${esc(v[f])}">`}</label>`).join('') + `</form><p class="bad" id="err" role="alert"></p><div class="foot"><button class="go" id="save">Save</button>${old && (boss() || old.user_id === D.me.id) ? '<button class="txt bad" id="del">Delete</button>' : ''}</div>`;
+  if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0;
+}
+async function saveBd(b) {
+  const d = dlg, old = d.id ? B.find(r => r.id === d.id) : null, k = old ? old.kind : d.k, v = old ? {} : { kind:k };
+  BF[k].forEach(([f]) => { const x = f === 'owner_id' ? +$('b-' + f).value : $('b-' + f).value.trim(); if (!old || x !== (old[f] ?? '')) v[f] = x; });
+  if (old && !Object.keys(v).length) return shut();
+  b.disabled = true; $('err').textContent = '';
+  try { const r = await api('bd' + (d.id ? '/' + d.id : ''), 'POST', v); await loadBd(); if (dlg === d) shut(); say(r.told || ''); } catch (e) { oops(e); b.disabled = false; }
+}
+document.addEventListener('click', e => {
+  const s = e.target.closest('button')?.dataset; if (!s || !D) return;
+  if (s.bt) { Bd.tab = s.bt; Bd.st = ''; $('bds')._h = ''; N = 60; drawBd(); }
+  else if (s.more) { N += 120; drawBd(); }
+  else if (s.bd !== undefined && B) show({ type:'bd', id:+s.bd, k:s.k });
+  else if (s.bdtask) { const r = B.find(x => x.id === +s.bdtask); show({ type:'task', id:0, area:'Business development', pre:{ title:r.name + ': ', due:look(r) ? r.due : '', link:/^https:/.test(r.link) ? r.link : '' } }); }
+  else if (s.bdcl) { const r = B.find(x => x.id === +s.bdcl); show({ type:'client', id:0, bd:r, pre:{ name:r.name, contact:r.contact, email:r.email, industry:r.kind === 'lead' ? r.type : '', services:r.kind === 'rfp' ? r.work : '', notes:[r.work, r.reply, r.notes].filter(Boolean).join('\n'), stage:r.kind === 'lead' ? 'Prospect' : 'Active' } }); }
+});
+['bdq','bds'].forEach(i => $(i).addEventListener('input', e => { Bd[i === 'bdq' ? 'q' : 'st'] = e.target.value; N = 60; drawBd(); }));
+$('bdf').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  say('Reading the sheet…');
+  try { const r = await api('bd-sheet', 'POST', { rows:await S2S.sheet(await f.arrayBuffer()) }); await loadBd(); say(r.added || r.changed ? `Done. ${r.added} new and ${r.changed} updated.` : 'Everything in that sheet is already here.'); } catch (x) { say(x.message); }
+  e.target.value = '';
+});
+
 document.addEventListener('submit', e => { e.preventDefault(); if (dlg && $('save')) save($('save')); else if (dlg?.type === 'me') document.querySelector('[data-do=callme]').click(); });
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b || !D) return;
   const s = b.dataset, id = +s.id || 0;
   if (b.id === 'x') return shut();
   if (b.id === 'save') { e.preventDefault(); return save(b); }
-  if (b.id === 'del') { if (!sure(b, dlg.type === 'money' ? 'Tap again to delete it and its receipts' : 'Tap again to delete for everyone')) return; if (dlg.type === 'money') { try { await api('books/' + dlg.id, 'DELETE'); shut(); await loadBooks(); } catch (x) { oops(x); } return; } try { await api(COL[dlg.type] + '/' + dlg.id, 'DELETE'); shut(); await load(); } catch (x) { oops(x); } return; }
+  if (b.id === 'del') { if (!sure(b, dlg.type === 'money' ? 'Tap again to delete it and its receipts' : 'Tap again to delete for everyone')) return; if (dlg.type === 'bd') { try { await api('bd/' + dlg.id, 'DELETE'); shut(); await loadBd(); } catch (x) { oops(x); } return; } if (dlg.type === 'money') { try { await api('books/' + dlg.id, 'DELETE'); shut(); await loadBooks(); } catch (x) { oops(x); } return; } try { await api(COL[dlg.type] + '/' + dlg.id, 'DELETE'); shut(); await load(); } catch (x) { oops(x); } return; }
   if (s.theme) { try { await api('me', 'POST', { theme:s.theme }); await load(); showMe(); } catch (x) { oops(x); } return; }
   if (s.at) { const t = $('cbody'); t.value += (t.value && !/\s$/.test(t.value) ? ' ' : '') + '@' + s.at + ' '; t.focus(); return; }
-  if (s.open) return show({ type:s.open, id, c:+s.c || 0, back: dlg?.type === 'view' && s.open !== 'view' ? dlg.id : 0 });
+  if (s.open) return show({ type:s.open, id, c:+s.c || 0, area:s.area, back: dlg?.type === 'view' && s.open !== 'view' ? dlg.id : 0 });
   if (s.who) { S.owner = s.who; S.area = ''; $('fw')._h = ''; $('fa')._h = ''; location.hash = 'tasks'; return; }
   if (s.pros) { const q = D.inquiries.find(x => x.id === +s.pros); return show({ type:'client', id:0, from:q.id, pre:{ name:q.name, contact:q.name, email:q.email, notes:q.body, stage:'Prospect' } }); }
   if (s.go) { location.hash = s.go; return; }
@@ -638,7 +702,7 @@ document.addEventListener('click', async e => {
   if (s.stage) { S.stage = s.stage; $('fs')._h = ''; if (S.view === 'clients') draw(); else location.hash = 'clients'; return; }
   if (s.do) {
     b.disabled = true;
-    try { const r = await acts[s.do](id, b); if (r !== false) { await load(); await drawSec(); await loadHist(); if (dlg?.type === 'me') showMe(); } } catch (x) { oops(x); }
+    try { const r = await acts[s.do](id, b); if (r !== false) { await load(); await drawSec(); await loadHist(); drawBd(); if (dlg?.type === 'me') showMe(); } } catch (x) { oops(x); }
     b.disabled = false;
   }
 });
@@ -653,7 +717,7 @@ document.addEventListener('change', async e => {
 function route() {
   const h = location.hash.slice(1), m = /^client-(\d+)$/.exec(h);
   if (m) { draw(); if (client(+m[1])) show({ type:'view', id:+m[1] }); else say('That client is not on your list. Ask an admin to assign it to you.'); return; }
-  S.view = VIEWS.includes(h) ? h : 'today'; draw(); drawSec(); loadHist(); loadTime(); loadBooks();
+  S.view = VIEWS.includes(h) ? h : 'today'; draw(); drawSec(); loadHist(); loadTime(); loadBooks(); loadBd();
 }
 [['hq','hq'],['ha','ha'],['hw','hw']].forEach(([i, k]) => $(i).addEventListener('input', e => { S[k] = e.target.value; drawHist(); }));
 addEventListener('hashchange', () => { say(''); if (dlg) { dlg = null; $('dlg').close(); } if (D) route(); });
