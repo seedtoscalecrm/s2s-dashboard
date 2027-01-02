@@ -454,7 +454,7 @@ function s2s_api_history() {
 	global $wpdb;
 	$me   = get_current_user_id();
 	$mine = s2s_client_ids( $me );
-	$w    = s2s_sees_all( $me ) ? ( s2s_sees_money( $me ) ? '1 = 1' : "kind <> 'money'" ) : "kind NOT IN ('money', 'files') AND (" . $wpdb->prepare( 'user_id = %d', $me ) . ( $mine ? ' OR client_id IN (' . implode( ',', $mine ) . ')' : '' ) . ')';
+	$w    = s2s_sees_all( $me ) ? ( s2s_sees_money( $me ) ? '1 = 1' : "kind <> 'money' AND NOT (kind = 'files' AND client_id = 0)" ) : "kind NOT IN ('money', 'files') AND (" . $wpdb->prepare( 'user_id = %d', $me ) . ( $mine ? ' OR client_id IN (' . implode( ',', $mine ) . ')' : '' ) . ')';
 	$rows = $wpdb->get_results( 'SELECT * FROM ' . s2s_t( 'history' ) . " WHERE $w ORDER BY created_at DESC, id DESC LIMIT 2000" );
 	$off  = array();
 	foreach ( array( 'tasks', 'inquiries' ) as $t ) { $off[ $t ] = array_flip( $wpdb->get_col( 'SELECT id FROM ' . s2s_t( $t ) . ' WHERE cleared = 1' ) ); }
@@ -463,7 +463,7 @@ function s2s_api_history() {
 		$k       = $r->kind . $r->ref_id;
 		$row     = isset( $off[ $r->kind ][ $r->ref_id ] ) && 'Cleared' === $r->action && ! isset( $seen[ $k ] ) ? s2s_row( $r->kind, $r->ref_id ) : null;
 		$r->back = $row && ( 'tasks' === $r->kind ? s2s_can_task( $me, $row ) : s2s_can_inquiry( $me, $row ) );
-		$r->who  = (int) $r->user_id ? s2s_name( $r->user_id ) : ( 'files' === $r->kind ? 'The client' : 'Not recorded' );
+		$r->who  = (int) $r->user_id ? s2s_name( $r->user_id ) : ( 'files' === $r->kind ? ( (int) $r->client_id ? 'The client' : 'The person signing' ) : 'Not recorded' );
 		foreach ( array( 'id', 'ref_id', 'client_id', 'user_id' ) as $i ) { $r->$i = (int) $r->$i; }
 		$seen[ $k ] = 1;
 	}

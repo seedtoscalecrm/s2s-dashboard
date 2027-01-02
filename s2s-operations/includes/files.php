@@ -20,7 +20,8 @@ add_action( 'rest_api_init', function () {
 
 function s2s_file_max() { return (int) min( 8 * MB_IN_BYTES, wp_max_upload_size() * 0.7 ); }
 function s2s_file_meta( $id ) { global $wpdb; return $wpdb->get_row( $wpdb->prepare( 'SELECT id, client_id, name, label, private, bytes, hash, user_id, created_at FROM ' . s2s_t( 'files' ) . ' WHERE id = %d', $id ) ); }
-function s2s_can_file( $user_id, $f ) { return $f && ( s2s_sees_all( $user_id ) || ( ! (int) $f->private && s2s_can_client( $user_id, $f->client_id ) ) ); }
+/** A file with no client is a staff contract: only the people who see salaries can see it. */
+function s2s_can_file( $user_id, $f ) { return $f && ( ! (int) $f->client_id ? s2s_sees_money( $user_id ) : s2s_sees_all( $user_id ) || ( ! (int) $f->private && s2s_can_client( $user_id, $f->client_id ) ) ); }
 
 /** What the page lists: names and states, never the contents. */
 function s2s_files_state( $me ) {
@@ -46,8 +47,9 @@ function s2s_api_file_save( $q ) {
 	global $wpdb;
 	$me  = get_current_user_id();
 	$in  = (array) $q->get_json_params();
-	$cid = (int) ( $in['client_id'] ?? 0 );
-	if ( ! s2s_can_client( $me, $cid ) || ! s2s_row( 'clients', $cid ) ) { return s2s_deny(); }
+	$team = ! empty( $in['team'] );
+	$cid  = $team ? 0 : (int) ( $in['client_id'] ?? 0 );
+	if ( $team ? ! s2s_sees_money( $me ) : ( ! s2s_can_client( $me, $cid ) || ! s2s_row( 'clients', $cid ) ) ) { return s2s_deny(); }
 	$raw = is_string( $in['data'] ?? null ) ? $in['data'] : '';
 	$bin = strlen( $raw ) <= s2s_file_max() * 4 / 3 + 8 ? base64_decode( $raw, true ) : false;
 	if ( ! $bin ) { return s2s_err( 'Choose a file under ' . floor( s2s_file_max() / MB_IN_BYTES ) . ' MB. Put bigger ones in Google Drive and add the link to the client.' ); }
@@ -60,7 +62,7 @@ function s2s_api_file_save( $q ) {
 	elseif ( 0 === strpos( $bin, "PK\x03\x04" ) && in_array( $was, array( 'docx', 'xlsx', 'pptx' ), true ) ) { $ext = $was; }
 	else { return s2s_err( 'Use a PDF, Word, Excel, PowerPoint, JPG or PNG file.' ); }
 	$name = trim( preg_replace( '/[^\p{L}\p{N} ._()-]+/u', ' ', pathinfo( $given, PATHINFO_FILENAME ) ) ) ?: 'File';
-	$ok   = $wpdb->insert( s2s_t( 'files' ), array( 'client_id' => $cid, 'name' => mb_substr( $name, 0, 140 ) . '.' . $ext, 'label' => s2s_pick( $in['label'] ?? '', S2S_LABELS, 'Other' ), 'private' => ! empty( $in['private'] ) && s2s_sees_all( $me ) ? 1 : 0, 'bytes' => strlen( $bin ), 'hash' => hash( 'sha256', $bin ), 'data' => base64_encode( $bin ), 'user_id' => $me, 'created_at' => s2s_now() ) );
+	$ok   = $wpdb->insert( s2s_t( 'files' ), array( 'client_id' => $cid, 'name' => mb_substr( $name, 0, 140 ) . '.' . $ext, 'label' => s2s_pick( $in['label'] ?? '', S2S_LABELS, 'Other' ), 'private' => $team || ( ! empty( $in['private'] ) && s2s_sees_all( $me ) ) ? 1 : 0, 'bytes' => strlen( $bin ), 'hash' => hash( 'sha256', $bin ), 'data' => base64_encode( $bin ), 'user_id' => $me, 'created_at' => s2s_now() ) );
 	if ( ! $ok ) { return s2s_err( 'The file did not save. Try a smaller one.', 500 ); }
 	$f = s2s_file_meta( $wpdb->insert_id );
 	s2s_file_history( $f, 'Added', $f->label . ' added.' );
@@ -97,6 +99,7 @@ function s2s_api_sign_send( $q ) {
 	$ours = s2s_line( $in['ours'] ?? '' );
 	$note = s2s_text( $in['message'] ?? '', 1000 );
 	if ( ! $f ) { return s2s_err( 'That file no longer exists.', 404 ); }
+	if ( ! s2s_can_file( $me->ID, $f ) ) { return s2s_deny(); }
 	if ( '.pdf' !== substr( $f->name, -4 ) ) { return s2s_err( 'Only a PDF can be signed. Save the document as a PDF and add it again.' ); }
 	if ( '' === $name ) { return s2s_err( 'Add the name of the person signing.' ); }
 	if ( ! is_email( $mail ) ) { return s2s_err( 'Add their email address.' ); }
@@ -114,6 +117,7 @@ function s2s_api_sign_send( $q ) {
 function s2s_api_sign_cancel( $q ) {
 	global $wpdb;
 	$s = s2s_row( 'signs', (int) s2s_url( $q, 'id' ) );
+	if ( $s && ! s2s_can_file( get_current_user_id(), s2s_file_meta( $s->file_id ) ) ) { return s2s_deny(); }
 	if ( $s && $wpdb->query( $wpdb->prepare( 'UPDATE ' . s2s_t( 'signs' ) . " SET status = 'Cancelled' WHERE id = %d AND status IN ('Sent', 'Opened')", $s->id ) ) ) { s2s_file_history( s2s_file_meta( $s->file_id ), 'Cancelled', 'Signing by ' . $s->name . ' cancelled. The link no longer works.' ); }
 	return array( 'ok' => true );
 }
@@ -179,7 +183,7 @@ function s2s_api_sign_done( $q ) {
 	}
 	$by = get_userdata( $s->user_id );
 	$sent = wp_mail( $s->email, s2s_line( 'Signed: ' . pathinfo( $f->name, PATHINFO_FILENAME ) ), 'Hi ' . strtok( $name, ' ' ) . ",\n\nThank you for signing " . $f->name . ".\n\nYour copy is attached: the document, and the certificate that shows who signed it and when. Keep both together.\n\nS2S Growth", $by ? array( 'Reply-To: ' . $by->user_email ) : array(), $att );
-	if ( $by && s2s_role( $by->ID ) ) { wp_mail( $by->user_email, s2s_line( $name . ' signed ' . $f->name ), 'Hi ' . strtok( $by->display_name, ' ' ) . ",\n\n" . $name . ' has signed ' . $f->name . ".\n\nOpen it here:\n" . home_url( '/?client=' . $f->client_id ) . "\n\nS2S Operations Centre" ); }
+	if ( $by && s2s_role( $by->ID ) ) { wp_mail( $by->user_email, s2s_line( $name . ' signed ' . $f->name ), 'Hi ' . strtok( $by->display_name, ' ' ) . ",\n\n" . $name . ' has signed ' . $f->name . ".\n\nOpen it here:\n" . home_url( $f->client_id ? '/?client=' . $f->client_id : '/#files' ) . "\n\nS2S Operations Centre" ); }
 	foreach ( $att as $a ) { @unlink( $a ); }
 	@rmdir( $dir );
 	return array( 'signed' => $now, 'cert' => base64_encode( $cert ), 'sent' => (bool) $sent );
