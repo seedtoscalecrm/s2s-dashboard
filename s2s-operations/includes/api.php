@@ -367,6 +367,7 @@ function s2s_api_security() {
 		'repo'         => (string) get_option( 's2s_repo', '' ),
 		'newer'        => get_site_transient( 'update_plugins' )->response[ plugin_basename( S2S_OPS_FILE ) ]->new_version ?? '',
 		'updates'      => admin_url( 'update-core.php?force-check=1' ),
+		'digest'       => s2s_digest_how(),
 		'intake'       => (bool) get_option( 's2s_intake' ),
 		'can_import'   => ! (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . s2s_t( 'clients' ) ),
 		'audit'        => array_map( function ( $a ) { return array( 'who' => $a->user_id ? s2s_name( $a->user_id ) : 'Someone not signed in', 'what' => $a->action, 'at' => $a->created_at ); }, $wpdb->get_results( 'SELECT * FROM ' . s2s_t( 'audit' ) . ' ORDER BY id DESC LIMIT 200' ) ),

@@ -360,6 +360,11 @@ function s2s_moved( $what, $from, $to ) {
 	if ( $from && $to ) { return $what . ' changed from ' . s2s_name( $from ) . ' to ' . s2s_name( $to ); }
 	return $to ? $what . ' set to ' . s2s_name( $to ) : $what . ' removed: ' . s2s_name( $from );
 }
+/** A date in Alberta time. Alberta stopped changing its clocks on November 1, 2026 and stays at UTC-6. Older servers do not know that yet. */
+function s2s_ab( $format, $ts = null ) {
+	$ts = null === $ts ? time() : (int) $ts;
+	return wp_date( $format, $ts, new DateTimeZone( $ts >= 1793520000 ? '-06:00' : 'America/Edmonton' ) );
+}
 function s2s_audit( $action, $user_id = null ) {
 	global $wpdb;
 	$wpdb->insert( s2s_t( 'audit' ), array( 'user_id' => null === $user_id ? get_current_user_id() : $user_id, 'action' => mb_substr( $action, 0, 300 ), 'created_at' => s2s_now() ) );

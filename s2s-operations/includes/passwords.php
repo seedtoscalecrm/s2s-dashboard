@@ -7,7 +7,7 @@ function s2s_alert_owner( $subject, $body, $gap = '' ) {
 	$o = get_userdata( s2s_owner_id() );
 	if ( ! $o ) { return false; }
 	if ( $gap ) { $k = 's2s_tell_' . md5( $gap ); if ( get_transient( $k ) ) { return false; } set_transient( $k, 1, 30 * MINUTE_IN_SECONDS ); }
-	$when = wp_date( 'F j, Y, g:i a T', time(), new DateTimeZone( 'America/Edmonton' ) );
+	$when = s2s_ab( 'F j, Y, g:i a' ) . ' Alberta time';
 	return wp_mail( $o->user_email, s2s_line( $subject ), 'Hi ' . s2s_call( $o->ID ) . ",\n\n" . $body . "\n\nWhen: " . $when . "\nSee the full list: " . home_url( '/#security' ) . "\n\nS2S Operations Centre" );
 }
 

@@ -14,7 +14,7 @@ function s2s_fx_json( $url ) {
 	$j = is_wp_error( $r ) || 200 !== (int) wp_remote_retrieve_response_code( $r ) ? null : json_decode( wp_remote_retrieve_body( $r ), true );
 	return is_array( $j ) ? $j : array();
 }
-function s2s_fx_today() { return ( new DateTime( 'now', new DateTimeZone( 'America/Edmonton' ) ) )->format( 'Y-m-d' ); }
+function s2s_fx_today() { return s2s_ab( 'Y-m-d' ); }
 function s2s_fx_back( $day, $n ) { return gmdate( 'Y-m-d', strtotime( $day . ' 00:00 UTC -' . $n . ' days' ) ); }
 function s2s_fx_row( $rate, $day, $by ) {
 	$rate = round( (float) $rate, 8 );

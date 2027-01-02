@@ -36,7 +36,7 @@ function s2s_books_year( $y, $start ) {
 	return array( $from, gmdate( 'Y-m-d', strtotime( $from . ' 00:00 UTC +1 year -1 day' ) ) );
 }
 function s2s_books_now( $start ) {
-	$d = new DateTime( 'now', new DateTimeZone( 'America/Edmonton' ) );
+	$d = new DateTime( s2s_ab( 'Y-m-d H:i:s' ) );
 	return (int) $d->format( 'Y' ) + ( $start > 1 && (int) $d->format( 'n' ) >= $start ? 1 : 0 );
 }
 function s2s_books_ask( $q, $set ) {

@@ -201,7 +201,7 @@ function s2s_cert_pdf( $s, $f, $jpg, $w, $h ) {
 		}
 		return strtr( $o, array( '\\' => '\\\\', '(' => '\\(', ')' => '\\)', "\r" => ' ', "\n" => ' ' ) );
 	};
-	$when = function ( $v ) { return wp_date( 'F j, Y, g:i:s a T', strtotime( $v . ' UTC' ), new DateTimeZone( 'America/Edmonton' ) ) . ' (' . $v . ' UTC)'; };
+	$when = function ( $v ) { return s2s_ab( 'F j, Y, g:i:s a', strtotime( $v . ' UTC' ) ) . ' Alberta time (' . $v . ' UTC)'; };
 	$y = 730; $c = '';
 	$put = function ( $text, $size = 10, $font = 'F1', $gap = 15, $x = 60 ) use ( &$y, &$c, $t ) {
 		foreach ( explode( "\n", wordwrap( $text, (int) floor( 980 / $size ), "\n", true ) ) as $line ) { $c .= "BT /$font $size Tf $x $y Td (" . $t( $line ) . ") Tj ET\n"; $y -= max( $gap, $size + 4 ); }
